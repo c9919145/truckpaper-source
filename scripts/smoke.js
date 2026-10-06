@@ -38,7 +38,20 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
   const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   const ev = async (e) => { const r = await send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true }); if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || 'eval error'); return r.result?.result?.value; };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const go = async (url) => { events.length = 0; await send('Page.navigate', { url: BASE + url }); await wait(1700); };
+  const GO_TIMEOUT = 30000;
+  const ready = async (timeoutMs = GO_TIMEOUT) => {
+    /* Wait until the app has booted (dataset loaded and current route
+     * rendered) rather than sleeping a fixed amount, so the suite holds
+     * against an instant local server and a slow remote CDN alike. */
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeoutMs) {
+      const ok = await ev(`!!(window.TP_DATA && document.querySelector('.listing-card-grid, .detail-page, .dealer-grid, form'))`).catch(() => false);
+      if (ok) return;
+      await wait(200);
+    }
+    throw new Error('app did not become ready within ' + timeoutMs + 'ms');
+  };
+  const go = async (url) => { events.length = 0; await send('Page.navigate', { url: BASE + url }); await ready(); await wait(250); };
   const settle = () => send('Runtime.evaluate', { expression: 'new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))', awaitPromise: true });
 
   await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable'); await send('Network.enable');
@@ -199,7 +212,7 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
 
   await step('deep link survives a hard reload', async () => {
     await go('/trucks/freightliner/cascadia');
-    await send('Page.reload', { ignoreCache: true }); await wait(2200);
+    await send('Page.reload', { ignoreCache: true }); await ready(); await wait(500);
     const r = await ev(`({path:location.pathname, cards:document.querySelectorAll('.listing-card-grid').length, h1:document.querySelector('h1')?.textContent.trim()})`);
     if (!r.cards) throw new Error('reload lost the listing grid');
     return `${r.path} -> ${r.cards} cards after reload, h1="${r.h1}"`;
@@ -207,7 +220,7 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
 
   await step('detail deep link survives a hard reload', async () => {
     await go('/listing/270000001');
-    await send('Page.reload', { ignoreCache: true }); await wait(2200);
+    await send('Page.reload', { ignoreCache: true }); await ready(); await wait(500);
     const r = await ev(`({path:location.pathname, title:document.querySelector('.detail-title')?.textContent.trim(), specs:document.querySelectorAll('.detail-specs tr').length})`);
     if (!r.title || !r.specs) throw new Error('detail lost its content after reload: ' + JSON.stringify(r));
     noErrs(); return `${r.path} -> "${r.title}", ${r.specs} specs`;
@@ -233,14 +246,14 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
     await go('/');
     const m = await ev(`(()=>{const l=document.querySelector('link[rel=manifest]');return{href:l?.getAttribute('href'),apples:!!document.querySelector('link[rel=apple-touch-icon]'),caps:!!document.querySelector('meta[name=apple-mobile-web-app-capable]')}})()`);
     const sw = await ev(`navigator.serviceWorker ? navigator.serviceWorker.getRegistrations().then(r=>r.length) : -1`);
-    const mf = await fetch(BASE + '/manifest.webmanifest');
-    const mj = await mf.json();
+    const mj = await ev(`fetch(new URL('manifest.webmanifest', location.href)).then(r => { if (!r.ok) throw r.status; return r.json(); })`).catch(() => null);
     if (!m.href || !m.apples) throw new Error('PWA head tags missing: ' + JSON.stringify(m));
+    if (!mj) throw new Error('manifest not reachable from the browser');
     return `manifest ok (${mj.name}), icons=${mj.icons.length}, SW registrations=${sw}`;
   });
 
   await step('no localhost/127.0.0.1 references in served HTML', async () => {
-    const html = await (await fetch(BASE + '/')).text();
+    const html = await ev(`fetch(location.href).then(r => r.text())`);
     const hits = (html.match(/https?:\/\/(localhost|127\.0\.0\.1)[^"'\s)]*/g) || []);
     if (hits.length) throw new Error('localhost refs: ' + hits.join(', '));
     return 'clean';
