@@ -94,7 +94,9 @@ function cdpTargets(port) {
     await new Promise((r) => setTimeout(r, 900));
 
     const multi = await evaluate(`(async () => {
-      const res = await fetch('/js/data.js');
+      /* Relative: resolved through <base> so the same assertion works at the
+       * domain root and under a GitHub Pages project path. */
+      const res = await fetch('js/data.js');
       const txt = await res.text();
       const d = JSON.parse(txt.match(/window\\.TP_DATA\\s*=\\s*(\\{[\\s\\S]*?\\});/)[1]);
       const withMany = d.listings.filter(l => (l.images||[]).length >= 3);

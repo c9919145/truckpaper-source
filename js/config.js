@@ -13,3 +13,14 @@
  * Host: set TP_IMAGE_BASE, e.g. https://pub-xxxx.r2.dev
  */
 window.TP_IMAGE_BASE = "";
+
+/*
+ * window.TP_BASE is the sub-path the site is served from: "" at a domain root
+ * (Apache, Docker, Render) and "/truckpaper" when the same bundle is published
+ * to a GitHub Pages project site. js/router.js uses it to prefix generated
+ * URLs and to strip the path when parsing the current location.
+ *
+ * Leave it empty unless the site really is under a sub-path — every URL in the
+ * app is built from it.
+ */
+window.TP_BASE = "";

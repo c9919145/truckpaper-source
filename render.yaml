@@ -27,10 +27,11 @@ services:
     # Schema does not constrain this field, so it validates happily and then
     # fails at Blueprint creation. Render's documented web-service IDs:
     #   free, 0.5c-512mb, 1c-2g, 2c-4g ... 12c-96g
-    # 1c-2g is the smallest paid plan that comfortably runs Apache + PHP with
-    # the 1,029-listing dataset. Use `free` to try it out — it sleeps when idle,
-    # so the first request of each visit is slow.
-    plan: 1c-2g
+    # `free` is the chosen plan: no cost, 512 MB RAM. It sleeps after ~15 min of
+    # idle, so the first request of a visit takes ~30s to wake the container.
+    # It also has no persistent disk — photos must live on object storage
+    # (TP_IMAGE_BASE), not on the instance.
+    plan: free
     region: oregon
     # Render injects PORT; Apache in the image listens on 80, so let Render
     # route to the container's exposed port.

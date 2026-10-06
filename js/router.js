@@ -47,9 +47,17 @@
     return s == null ? "" : encodeURIComponent(String(s));
   }
 
+  /* Deployment sub-path, "" for a root install (Apache/Render/Docker) and
+   * "/truckpaper" when the same bundle is served from GitHub Pages project
+   * sites. Written into js/config.js by the build; never set by hand. */
+  function basePath() {
+    if (typeof window === "undefined" || !window.TP_BASE) return "";
+    return String(window.TP_BASE).replace(/\/+$/, "");
+  }
+
   function urlFor(state) {
     state = state || {};
-    const base = typeof window !== "undefined" ? (window.location ? "" : "") : "";
+    const base = basePath();
 
     /* Detail page wins over every other shape. */
     if (state.view === "detail" || state.id != null) {
@@ -135,6 +143,11 @@
       qs = qi === -1 ? "" : h.slice(qi + 1);
     } else {
       path = window.location.pathname;
+      /* Drop the deployment sub-path so /truckpaper/trucks/kenworth and
+       * /trucks/kenworth parse to the same segs. No-op on a root install. */
+      const base = basePath();
+      if (base && path.indexOf(base + "/") === 0) path = path.slice(base.length);
+      else if (base && path === base) path = "/";
       qs = window.location.search.replace(/^\?/, "");
     }
     const segs = path.split("/").filter(Boolean);
@@ -142,9 +155,19 @@
     return { segs, params, isHash };
   }
 
+  /* Prefix a site-relative URL with the deployment sub-path. Idempotent, and
+   * a no-op on a root install, so it is safe to call on every navigation. */
+  function withBase(url) {
+    const u = String(url == null ? "" : url);
+    if (u.charAt(0) !== "/" || u.charAt(1) === "/") return u;
+    const base = basePath();
+    if (!base || u === base || u.indexOf(base + "/") === 0) return u;
+    return base + u;
+  }
+
   function navigate(url, opts) {
     opts = opts || {};
-    const u = url == null || url === "" ? "/" : url;
+    const u = withBase(url == null || url === "" ? "/" : url);
     /* No-op navigation: same path+query as where we already are. Replace
      * instead of push so every click on an active link doesn't pile up a
      * duplicate history entry (back would appear stuck). */
@@ -181,6 +204,7 @@
     urlFor: urlFor,
     parse: parse,
     navigate: navigate,
+    withBase: withBase,
     onRouteChange: onRouteChange,
     enc: enc,
   };

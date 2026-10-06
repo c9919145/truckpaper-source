@@ -2667,7 +2667,7 @@
         if (e.target.closest(".arrow") || e.target.closest(".slick-dots") || e.target.closest(".image-watchlist"))
           return;
         e.preventDefault();
-        const url = a.getAttribute("href");
+        const url = R.withBase(a.getAttribute("href"));
         if (a.getAttribute("target") === "_blank") window.open(url, "_blank", "noopener");
         else R.navigate(url, { scrollTop: true });
       });

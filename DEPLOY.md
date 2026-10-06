@@ -227,6 +227,51 @@ that any script a `RUN` step executes is executable *and* present in the build
 context, that `ENTRYPOINT`/`CMD`/`ENV PORT` are coherent, and that the 21 files
 the site needs at runtime are actually in the image.
 
+## A static build on GitHub Pages
+
+A second deployment path that needs no credentials at all: the front end on
+its own, published to a GitHub Pages project site. It has no PHP, so it is a
+browsing-only build — see below for exactly what it can and cannot do.
+
+```bash
+scripts/build_pages.py --base /truckpaper --out ../truckpaper-pages
+```
+
+The base path is the sub-path Pages serves from (`/<repo>/`). The build:
+
+- rewrites the root-absolute `href="/..."` links in `index.html` and
+  `js/app.js` and moves `<base>` to the project path. Dynamic links built by
+  `urlFor()` are left alone — they are prefixed at runtime instead.
+- writes `window.TP_BASE` into `js/config.js`. `js/router.js` uses it to prefix
+  generated URLs and to strip the path when parsing the current location, so
+  `/truckpaper/trucks/kenworth` and `/trucks/kenworth` parse identically.
+- emits `404.html` identical to `index.html`. Pages has no rewrite rules, so
+  this is what gives `/listing/<id>` deep links the app shell. Those requests
+  answer **404** while rendering correctly — expected, not a fault.
+- resizes listing photography to 900px / q70. The 1.9 GB of originals is above
+  the 1 GB Pages limit; the result is about 850 MB.
+- skips `admin/`, `api/`, `scripts/`, `deploy/` and `reference/` entirely, so
+  no PHP source and no working documents are published.
+
+Working: browse, search, filters, sort, detail pages, gallery, deep links,
+back/forward, PWA manifest and service worker.
+Not working: login, register, watch list, admin and the contact forms, which
+post to `/api/*` and have no server behind it. Their error messages are the
+generic ones.
+
+Check it before publishing. A plain static server is not enough: it answers
+unknown paths with its own error page, so the deep-link fallback never runs and
+every route under `/listing/` looks broken when it is not.
+
+```bash
+scripts/pages_preview.py ../truckpaper-pages /truckpaper 8044 &
+
+node scripts/smoke.js http://localhost:8044/truckpaper
+node scripts/interaction-tests.js http://localhost:8044/truckpaper
+```
+
+Both take a base URL, so the same suites cover the root deployment and this one.
+
 ## Operational notes
 
 - **Do not** delete the local database to "clean up" — it is the only place the

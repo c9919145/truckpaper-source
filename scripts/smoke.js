@@ -214,13 +214,18 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
   });
 
   await step('back/forward history works', async () => {
+    /* Compare against wherever the browser actually landed rather than
+     * hard-coded paths, so the same assertion holds at the domain root and
+     * under a GitHub Pages project path. */
     await go('/trucks/vans'); await wait(600);
+    const vans = await ev(`location.pathname`);
     await go('/dealers'); await wait(600);
+    const dealers = await ev(`location.pathname`);
     await ev(`history.back()`); await wait(1400);
     const back = await ev(`location.pathname`);
     await ev(`history.forward()`); await wait(1400);
     const fwd = await ev(`location.pathname`);
-    if (back !== '/trucks/vans' || fwd !== '/dealers') throw new Error(`history broken: back=${back} fwd=${fwd}`);
+    if (back !== vans || fwd !== dealers) throw new Error(`history broken: back=${back} (want ${vans}) fwd=${fwd} (want ${dealers})`);
     return `back=${back} forward=${fwd}`;
   });
 
