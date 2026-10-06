@@ -201,6 +201,7 @@ verify_public() {
 preflight() {
   say "1/8  Local integrity"
   php scripts/audit_dockerfile.php | tail -2
+  php scripts/validate_render_yaml.php | tail -2
   php scripts/verify_deploy.php "${BASE_URL:-http://localhost}" | tail -3
 
   say "2/8  Required environment"
