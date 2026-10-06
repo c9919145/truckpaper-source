@@ -1,0 +1,98 @@
+Options -Indexes
+DirectoryIndex index.html index.php
+AddDefaultCharset UTF-8
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+
+# ——— HTTPS ———
+# Behind a TLS-terminating proxy (nginx, Cloudflare, a load balancer) the
+# browser talks HTTPS to the edge and Apache sees plain HTTP. mod_ssl is not
+# enabled in that case, so only redirect when the connection really is secure.
+#
+# Localhost is exempt so the development stack keeps working over plain HTTP;
+# XAMPP has no certificate. Remove the exempt lines in production if the
+# origin is HTTPS-only anyway.
+RewriteCond %{HTTPS} !=on
+RewriteCond %{HTTP:X-Forwarded-Proto} !https
+RewriteCond %{HTTP_HOST} !^localhost [NC]
+RewriteCond %{HTTP_HOST} !^127\.0\.0\.1 [NC]
+RewriteCond %{HTTP_HOST} !^0\.0\.0\.0 [NC]
+RewriteCond %{HTTP_HOST} !^\[?::1\]?(:\d+)?$ [NC]
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# Never rewrite the API namespace — it belongs to PHP endpoints (see /api/).
+RewriteRule ^api/ - [L]
+
+# Never serve internal dot-directories or files (.xampp-data, .env, etc.) —
+# they hold the DB password and password-reset tokens.
+RewriteRule ^\. - [R=404,L]
+
+# Include libraries (admin/inc/) must never be requested directly. They only
+# execute server-side; a direct hit is always a mistake or an attack.
+RewriteRule ^admin/inc/ - [R=404,L]
+
+# Let real files and directories through (admin PHP, assets) untouched.
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# SPA fallback: any other path serves index.html so client-side routes
+# (/login, /trucks/peterbilt, /search?q=...) work on refresh/deep-link.
+RewriteRule ^ index.html [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+# Keep regenerated js/data.js fresh without browser caching surprises.
+<FilesMatch "\.(js|json)$">
+Header set Cache-Control "no-store, no-cache, must-revalidate"
+</FilesMatch>
+
+# Assets are content-stable; let the browser and the service worker keep them.
+<FilesMatch "\.(png|jpg|jpeg|webp|gif|svg|ico|woff2?)$">
+Header set Cache-Control "public, max-age=604800"
+</FilesMatch>
+
+# The service worker must never be cached, or clients pin an old version.
+<FilesMatch "sw\.js$">
+Header set Cache-Control "no-cache, no-store, must-revalidate"
+</FilesMatch>
+
+# The web manifest may be revalidated.
+<FilesMatch "manifest\.webmanifest$">
+Header set Cache-Control "public, max-age=3600"
+Header set Content-Type "application/manifest+json"
+</FilesMatch>
+
+# ——— Security headers ———
+# The app loads fonts and Font Awesome from sandhills.com, so those are the
+# only third-party origins allowed.
+Header always set X-Content-Type-Options "nosniff"
+Header always set X-Frame-Options "SAMEORIGIN"
+Header always set Referrer-Policy "strict-origin-when-cross-origin"
+Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=()"
+Header always set Cross-Origin-Opener-Policy "same-origin"
+
+# HSTS is only safe once the origin is reliably HTTPS. Enable it in production
+# by setting the env var TP_HSTS=1 (see deploy notes); harmless locally.
+<IfModule mod_headers.c>
+  <If "%{HTTP:X-TP-HSTS} == '1'">
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  </If>
+</IfModule>
+</IfModule>
+
+# ——— Compression ———
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript
+  AddOutputFilterByType DEFLATE application/json application/manifest+json image/svg+xml
+</IfModule>
+
+# The listing dataset is large; never let a proxy buffer it into the void.
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/html "access plus 0 seconds"
+</IfModule>
+
+# Uploaded/oversized bodies are not expected anywhere in this app.
+LimitRequestBody 8388608

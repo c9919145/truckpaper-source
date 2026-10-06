@@ -1,0 +1,56 @@
+# Render Blueprint — TruckPaper
+#
+# Deploy with: New → Blueprint → point at this repository. Render reads
+# render.yaml and creates the service with the right build/runtime settings.
+#
+# ---------------------------------------------------------------- database
+# The application is MySQL/MariaDB-specific (admin/inc/bootstrap.php builds a
+# `mysql:` DSN), and Render does not provide a first-party MariaDB. Supply the
+# connection details yourself, from whichever of these you use:
+#
+#   a) Aiven MySQL or PlanetScale — both have a free tier and are reachable from
+#      Render without a VPC.
+#   b) A MariaDB/MySQL instance on any other host (a small VPS works).
+#   c) Render's own database add-on, if one is offered on your plan — check the
+#      Blueprint "New Database Instance" step before relying on it.
+#
+# Fill these in as Render environment variables (Dashboard → your service →
+# Environment), or as a Render secret group. TP_IMAGE_BASE is set to your R2
+# public bucket so listing photos load from storage rather than the web service.
+services:
+  - type: web
+    name: truckpaper
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    region: oregon
+    # Render injects PORT; Apache in the image listens on 80, so let Render
+    # route to the container's exposed port.
+    healthCheckPath: /
+    autoDeploy: false
+    envVars:
+      - key: TP_DB_HOST
+        sync: false
+      - key: TP_DB_PORT
+        value: "3306"
+      - key: TP_DB_NAME
+        # Must match the CREATE DATABASE / USE pair in admin/inc/schema.sql.
+        value: truckpaper
+      - key: TP_DB_USER
+        sync: false
+      - key: TP_DB_PASS
+        sync: false
+      # Public origin used for absolute URLs and cookie scoping. Set this after
+      # the first deploy, once Render has assigned a hostname.
+      - key: TP_SITE_URL
+        sync: false
+      # The site is HTTPS on Render, so cookies get the Secure flag. Set to 0
+      # only if you are deliberately testing over plain HTTP.
+      - key: TP_SECURE_COOKIES
+        value: "1"
+      # Cloudflare R2 public bucket that serves assets/img/**. js/config.js is
+      # generated at build time from this value; leave empty to serve photos
+      # from the web service itself.
+      - key: TP_IMAGE_BASE
+        sync: false

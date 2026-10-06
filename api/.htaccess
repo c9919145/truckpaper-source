@@ -1,0 +1,4 @@
+RewriteEngine On
+
+# Map js/auth.js' /api/auth/* POSTs to auth.php.
+RewriteRule ^auth/(login|register|forgot-password|reset-password|logout)$ auth.php [L]

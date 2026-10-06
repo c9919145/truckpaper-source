@@ -1,0 +1,32 @@
+# Credentials and local machine state — must never be committed or deployed.
+.env
+.xampp-data/
+*.sock
+*.bak-*/
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Editor noise
+*.swp
+.vscode/
+.idea/
+
+# Node (only used for the local audit harness)
+node_modules/
+
+# Account exports contain password hashes — never commit or bake into an image.
+deploy/
+accounts.sql
+
+# Listing photos (1.9 GB across ~1,000 galleries). Served from Cloudflare R2 in
+# production via TP_IMAGE_BASE, so they are deliberately not in version control
+# — GitHub rejects files over 100 MB and a git-based deploy would carry them
+# pointlessly. They stay on this machine for local development.
+assets/img/
+
+# Scraped replica/reference material (screenshots, captured HTML, vendored
+# scripts). Research scratch used while building the frontend — the app never
+# references it.
+reference/

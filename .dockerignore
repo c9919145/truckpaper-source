@@ -1,0 +1,34 @@
+# Never bake local secrets or development scaffolding into the image.
+# .xampp-data holds the database password file and the local MariaDB socket.
+.xampp-data/
+*.bak-*/
+.DS_Store
+
+# Development-only tooling. Keep out of the runtime image: it is not needed to
+# serve the site and contains paths tied to the local machine.
+scripts/
+reference/
+
+# Local database state
+*.sock
+
+# NOTE: data/tp_data.json is deliberately NOT ignored. admin/inc/seed.php reads
+# it as its reseed source, and docker-compose.yml tells operators to run
+# `php admin/inc/seed.php` on first boot. Excluding it made that documented
+# step fail with "source not found". It is only ~3.7 MB.
+
+# Version control / docs
+.git/
+.gitignore
+AUDIT-REPORT.md
+# Account exports contain password hashes — never bake into an image.
+deploy/
+accounts.sql
+
+# Listing photos (1.9 GB). Production serves these from Cloudflare R2 through
+# TP_IMAGE_BASE, so they must not be shipped in the build context — including
+# them would push a 1.9 GB context to every build for nothing.
+#
+# docker-compose.yml bind-mounts ./assets over /var/www/html/assets, so local
+# development still sees the photos straight from disk.
+assets/img/

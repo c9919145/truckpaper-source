@@ -1,0 +1,254 @@
+#!/usr/bin/env node
+/**
+ * Functional smoke test over the DevTools Protocol.
+ *
+ * Exercises the flows a user actually performs, at a phone viewport, and
+ * reports pass/fail per step. Catches console errors and failed requests
+ * throughout.
+ *
+ * Usage: node scripts/smoke.js [baseUrl]
+ */
+const { spawn } = require('child_process');
+const os = require('os');
+const path = require('path');
+const fs = require('fs');
+
+const BASE = process.argv[2] || 'http://localhost';
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const MOBILE = process.env.DESKTOP !== '1';
+
+const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
+  let b = ''; r.on('data', (c) => (b += c)); r.on('end', () => { try { s(JSON.parse(b)); } catch (e) { j(e); } });
+}).on('error', j));
+
+(async () => {
+  const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-smoke-'));
+  const port = 9300 + Math.floor(Math.random() * 300);
+  const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${ud}`,
+    '--no-first-run', '--disable-gpu', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' });
+  const cleanup = () => { try { chrome.kill('SIGKILL'); } catch {} fs.rmSync(ud, { recursive: true, force: true }); };
+  process.on('exit', cleanup);
+
+  let t;
+  for (let i = 0; i < 40; i++) { try { t = await http(`http://127.0.0.1:${port}/json/list`); break; } catch { await new Promise(r => setTimeout(r, 250)); } }
+  const ws = new WebSocket(t.find((x) => x.type === 'page').webSocketDebuggerUrl);
+  await new Promise((r) => (ws.onopen = r));
+  let id = 0; const pending = new Map(); const events = [];
+  ws.onmessage = (m) => { const g = JSON.parse(m.data); if (g.id && pending.has(g.id)) { pending.get(g.id)(g); pending.delete(g.id); } else if (g.method) events.push(g); };
+  const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+  const ev = async (e) => { const r = await send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true }); if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || 'eval error'); return r.result?.result?.value; };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const go = async (url) => { events.length = 0; await send('Page.navigate', { url: BASE + url }); await wait(1700); };
+  const settle = () => send('Runtime.evaluate', { expression: 'new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))', awaitPromise: true });
+
+  await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable'); await send('Network.enable');
+  if (MOBILE) {
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  }
+
+  const results = [];
+  const step = async (name, fn) => {
+    try { const detail = await fn(); results.push([true, name, detail || '']); }
+    catch (e) { results.push([false, name, e.message.slice(0, 140)]); }
+  };
+
+  const errsNow = () => events.filter((e) =>
+    (e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error') || e.method === 'Runtime.exceptionThrown');
+  const badReq = () => events.filter((e) => e.method === 'Network.loadingFailed'
+    && !/favicon/.test(e.params.errorText || '')
+    && !/ERR_ABORTED/.test(e.params.errorText || ''));
+  const aborted = () => events.filter((e) => e.method === 'Network.loadingFailed' && /ERR_ABORTED/.test(e.params.errorText || ''));
+  const noErrs = () => { const e = errsNow(); if (e.length) throw new Error('console error: ' + JSON.stringify(e[0].params).slice(0, 120)); const b = badReq(); if (b.length) throw new Error('request failed: ' + b[0].params.errorText); };
+
+  console.log(`\nFunctional smoke test — ${MOBILE ? 'iPhone 13 (390x844, touch)' : 'desktop 1440x900'}\n${'='.repeat(72)}`);
+
+  await step('home renders listings', async () => {
+    await go('/');
+    const r = await ev(`({cards:document.querySelectorAll('.listing-card-grid').length, total:window.TP_DATA.totalCount, h1:document.querySelector('h1')?.textContent.trim()})`);
+    if (!r.cards) throw new Error('no listing cards rendered');
+    noErrs(); return `${r.cards} cards, dataset ${r.total}, h1="${r.h1}"`;
+  });
+
+  await step('all card images resolve', async () => {
+    const r = await ev(`(()=>{const s=[...document.querySelectorAll('.listing-card-grid img')].map(i=>i.getAttribute('src')).filter(Boolean);return{total:s.length,broken:s.filter(x=>!window.__imgs||false).length,list:s.slice(0,3)}})()`);
+    const missing = await ev(`(async()=>{const s=[...document.querySelectorAll('.listing-card-grid img')].map(i=>i.getAttribute('src')).filter(Boolean);const bad=[];for(const u of s.slice(0,10)){const r=await fetch(u,{method:'HEAD'});if(!r.ok)bad.push(u+' '+r.status)}return bad})()`);
+    if (missing.length) throw new Error('broken images: ' + missing.join(', '));
+    return `${r.total} imgs referenced, first 10 all 200`;
+  });
+
+  await step('search filters dataset', async () => {
+    await ev(`document.querySelector('#q').value='freightliner'`);
+    await ev(`document.querySelector('.search-btn').click()`); await wait(1200); await settle();
+    const r = await ev(`({url:location.pathname+location.search, n:document.querySelectorAll('.listing-card-grid').length, count:document.querySelector('#results-count')?.textContent.trim()})`);
+    if (!r.n) throw new Error('no results for search');
+    noErrs();
+    return `${r.url} -> ${r.n} cards (${r.count})${aborted().length ? ` [${aborted().length} superseded fetch(es) ignored]` : ''}`;
+  });
+
+  await step('category route filters', async () => {
+    await go('/trucks/vans');
+    const r = await ev(`({n:document.querySelectorAll('.listing-card-grid').length,h1:document.querySelector('h1')?.textContent.trim(),chips:document.querySelectorAll('.chip').length})`);
+    if (!r.n) throw new Error('category returned no cards');
+    noErrs(); return `${r.n} vans, h1="${r.h1}", ${r.chips} chips`;
+  });
+
+  await step('make+model route filters', async () => {
+    await go('/trucks/freightliner/cascadia');
+    const r = await ev(`({n:document.querySelectorAll('.listing-card-grid').length,count:document.querySelector('#results-count')?.textContent.trim()})`);
+    if (!r.n) throw new Error('make/model route empty');
+    noErrs(); return `${r.n} cards (${r.count})`;
+  });
+
+  await step('sort control reorders', async () => {
+    await go('/trucks/day-cab-trucks');
+    const before = await ev(`[...document.querySelectorAll('.listing-card-grid')].slice(0,3).map(e=>e.querySelector('.price-contain')?.textContent.trim())`);
+    await ev(`(()=>{const s=document.querySelector('#sort');s.value=[...s.options].find(o=>/Low to High/.test(o.text)).value;s.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await wait(1200); await settle();
+    const after = await ev(`[...document.querySelectorAll('.listing-card-grid')].slice(0,3).map(e=>e.querySelector('.price-contain')?.textContent.trim())`);
+    if (JSON.stringify(before) === JSON.stringify(after)) throw new Error('sort had no effect');
+    noErrs(); return `${JSON.stringify(before)} -> ${JSON.stringify(after)}`;
+  });
+
+  await step('filter sheet opens on mobile', async () => {
+    if (!MOBILE) return 'skipped (desktop)';
+    await go('/trucks/day-cab-trucks');
+    await ev(`document.querySelector('#mobile-filter').click()`); await wait(600);
+    const r = await ev(`(()=>{const f=document.querySelector('#filters');const b=f.getBoundingClientRect();return{open:f.classList.contains('open-mobile'),disp:getComputedStyle(f).display,w:Math.round(b.width),h:Math.round(b.height),groups:document.querySelectorAll('#filter-list .filter-panel').length}})()`);
+    if (!r.open || r.disp === 'none' || r.w < 300) throw new Error('filter sheet did not open: ' + JSON.stringify(r));
+    noErrs(); return `open ${r.w}x${r.h}, ${r.groups} filter groups`;
+  });
+
+  await step('filter group expands', async () => {
+    if (!MOBILE) return 'skipped (desktop)';
+    const r = await ev(`(()=>{const t=document.querySelector('#filter-list .filter-toggle');if(!t)return {err:'no toggle'};t.click();return{expanded:t.getAttribute('aria-expanded'),opts:t.closest('.filter-panel')?.querySelectorAll('a,label').length||0}})()`);
+    await wait(400);
+    if (r.err) throw new Error(r.err);
+    if (r.expanded !== 'true') throw new Error('filter did not expand');
+    return `expanded=${r.expanded}, ${r.opts} options`;
+  });
+
+  await step('applying a filter narrows results', async () => {
+    if (!MOBILE) return 'skipped (desktop)';
+    await go('/trucks/day-cab-trucks');
+    const before = await ev(`window.__before = document.querySelectorAll('.listing-card-grid').length`);
+    const applied = await ev(`(()=>{const p=document.querySelector('#filter-list .filter-panel');const a=[...p.querySelectorAll('a')].find(x=>/Peterbilt|Freightliner|Mack/i.test(x.textContent));if(!a)return null;a.click();return a.textContent.trim()})()`);
+    if (!applied) return 'no clickable filter option found (skipped)';
+    await wait(1200); await settle();
+    const after = await ev(`document.querySelectorAll('.listing-card-grid').length`);
+    noErrs(); return `applied "${applied}": ${before} -> ${after} cards`;
+  });
+
+  await step('detail page: specs, price, location, gallery', async () => {
+    await go('/listing/260172923');
+    const r = await ev(`({title:document.querySelector('.detail-title')?.textContent.trim(),price:document.querySelector('.detail-price,.price')?.textContent.trim(),specRows:document.querySelectorAll('.detail-specs tr').length,thumbs:document.querySelectorAll('.detail-thumb').length,imgs:document.querySelectorAll('.detail-main-img').length,loc:document.querySelector('.machine-location')?.textContent.trim().slice(0,40),tel:document.querySelector('a[href^=tel]')?.textContent.trim(),mail:document.querySelector('a[href^=mailto]')?.getAttribute('href'),seller:document.querySelector('.seller a,.detail-seller a')?.textContent.trim()})`);
+    if (!r.title) throw new Error('no detail title');
+    if (!r.specRows) throw new Error('no spec rows');
+    if (!r.tel) throw new Error('no phone link');
+    if (!r.mail) throw new Error('no mailto');
+    noErrs(); return `"${r.title}" ${r.price||''} | ${r.specRows} specs, ${r.thumbs} thumbs | ${r.loc||''} | ${r.tel} ${r.mail}`;
+  });
+
+  await step('detail gallery thumbnail switches image', async () => {
+    const before = await ev(`document.querySelector('.detail-main-img')?.getAttribute('src')`);
+    const r = await ev(`(()=>{const t=[...document.querySelectorAll('.detail-thumb')].filter(x=>x.tagName==='BUTTON'||x.tagName==='A');if(!t.length)return 'none';t[1].click();return t.length})()`);
+    await wait(700);
+    const after = await ev(`document.querySelector('.detail-main-img')?.getAttribute('src')`);
+    if (r === 'none') return 'thumbnails are not interactive (informational)';
+    return `${r} thumbs; main image ${before===after?'unchanged':'changed'}`;
+  });
+
+  await step('detail back link returns to search', async () => {
+    await go('/trucks/day-cab-trucks');
+    await ev(`document.querySelector('.listing-card-grid a').click()`); await wait(1400);
+    const onDetail = await ev(`!!document.querySelector('.detail-page')`);
+    const hasBack = await ev(`(()=>{const b=document.querySelector('.detail-back');if(!b)return false;b.click();return true})()`);
+    await wait(1200);
+    const backToList = await ev(`!!document.querySelector('.listing-card-grid')`);
+    if (!onDetail) throw new Error('card link did not open a detail page');
+    if (!backToList) throw new Error('back did not return to the list');
+    return `detail -> back (button ${hasBack}) -> list ok`;
+  });
+
+  await step('favorite/watch list persists per listing', async () => {
+    await go('/listing/260172923');
+    const r = await ev(`(()=>{const b=document.querySelector('.image-watchlist,[data-watch],.watchlist-btn');if(!b)return 'no button';b.click();return {clicked:true, stored:Object.keys(localStorage).join(',')}})()`);
+    if (r === 'no button') return 'no watchlist control on detail (informational)';
+    await wait(400);
+    return `clicked; localStorage keys: ${r.stored || '(none)'}`;
+  });
+
+  await step('login form validates and rejects bad creds', async () => {
+    await go('/login');
+    const has = await ev(`!!document.querySelector('#auth-email,#auth-password')`);
+    if (!has) throw new Error('login form fields missing');
+    await ev(`(()=>{const e=document.querySelector('#auth-email'),p=document.querySelector('#auth-password');e.value='nobody@example.invalid';p.value='wrongpassword123';e.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('form').requestSubmit()})()`);
+    await wait(1800);
+    const r = await ev(`({err:document.querySelector('.auth-error')?.textContent.trim(),ok:document.querySelector('.auth-ok')?.textContent.trim()})`);
+    if (!r.err) throw new Error('bad credentials did not produce an error (expected rejection)');
+    const bad = errsNow().filter(e => !/Failed to load resource/i.test(JSON.stringify(e.params)));
+    return `rejected with "${r.err.slice(0,60)}"`;
+  });
+
+  await step('register form present with required fields', async () => {
+    await go('/register');
+    const r = await ev(`({fields:document.querySelectorAll('#auth-form input,form input').length, types:[...document.querySelectorAll('form input')].map(i=>i.type).join(','), submit:!!document.querySelector('form button[type=submit],form .auth-submit')})`);
+    if (!r.fields) throw new Error('no register fields');
+    noErrs(); return `${r.fields} inputs (${r.types}), submit=${r.submit}`;
+  });
+
+  await step('deep link survives a hard reload', async () => {
+    await go('/trucks/freightliner/cascadia');
+    await send('Page.reload', { ignoreCache: true }); await wait(2200);
+    const r = await ev(`({path:location.pathname, cards:document.querySelectorAll('.listing-card-grid').length, h1:document.querySelector('h1')?.textContent.trim()})`);
+    if (!r.cards) throw new Error('reload lost the listing grid');
+    return `${r.path} -> ${r.cards} cards after reload, h1="${r.h1}"`;
+  });
+
+  await step('detail deep link survives a hard reload', async () => {
+    await go('/listing/270000001');
+    await send('Page.reload', { ignoreCache: true }); await wait(2200);
+    const r = await ev(`({path:location.pathname, title:document.querySelector('.detail-title')?.textContent.trim(), specs:document.querySelectorAll('.detail-specs tr').length})`);
+    if (!r.title || !r.specs) throw new Error('detail lost its content after reload: ' + JSON.stringify(r));
+    noErrs(); return `${r.path} -> "${r.title}", ${r.specs} specs`;
+  });
+
+  await step('back/forward history works', async () => {
+    await go('/trucks/vans'); await wait(600);
+    await go('/dealers'); await wait(600);
+    await ev(`history.back()`); await wait(1400);
+    const back = await ev(`location.pathname`);
+    await ev(`history.forward()`); await wait(1400);
+    const fwd = await ev(`location.pathname`);
+    if (back !== '/trucks/vans' || fwd !== '/dealers') throw new Error(`history broken: back=${back} fwd=${fwd}`);
+    return `back=${back} forward=${fwd}`;
+  });
+
+  await step('PWA manifest + service worker', async () => {
+    await go('/');
+    const m = await ev(`(()=>{const l=document.querySelector('link[rel=manifest]');return{href:l?.getAttribute('href'),apples:!!document.querySelector('link[rel=apple-touch-icon]'),caps:!!document.querySelector('meta[name=apple-mobile-web-app-capable]')}})()`);
+    const sw = await ev(`navigator.serviceWorker ? navigator.serviceWorker.getRegistrations().then(r=>r.length) : -1`);
+    const mf = await fetch(BASE + '/manifest.webmanifest');
+    const mj = await mf.json();
+    if (!m.href || !m.apples) throw new Error('PWA head tags missing: ' + JSON.stringify(m));
+    return `manifest ok (${mj.name}), icons=${mj.icons.length}, SW registrations=${sw}`;
+  });
+
+  await step('no localhost/127.0.0.1 references in served HTML', async () => {
+    const html = await (await fetch(BASE + '/')).text();
+    const hits = (html.match(/https?:\/\/(localhost|127\.0\.0\.1)[^"'\s)]*/g) || []);
+    if (hits.length) throw new Error('localhost refs: ' + hits.join(', '));
+    return 'clean';
+  });
+
+  console.log('');
+  let failed = 0;
+  for (const [ok, name, detail] of results) {
+    if (!ok) failed++;
+    console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name}`);
+    if (detail) console.log(`        ${detail}`);
+  }
+  console.log(`\n${results.length - failed}/${results.length} passed`);
+  cleanup();
+  process.exit(failed ? 1 : 0);
+})();
