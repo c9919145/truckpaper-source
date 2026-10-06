@@ -42,7 +42,14 @@ RUN chown -R www-data:www-data /var/www/html \
 
 EXPOSE 80
 
+# Render (and most Docker hosts) route to $PORT, which defaults to 10000, while
+# the stock php:apache image listens on 80. Without this the service deploys
+# and then fails every request with a 502 that looks nothing like a port bug.
+# The entrypoint repoints Apache at $PORT before starting it.
+ENV PORT=80
+ENTRYPOINT ["/var/www/html/docker/entrypoint.sh"]
+
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD php -r 'exit(@file_get_contents("http://127.0.0.1/") ? 0 : 1);'
+  CMD php -r 'exit(@file_get_contents("http://127.0.0.1:" . (getenv("PORT") ?: 80) . "/") ? 0 : 1);'
 
 CMD ["apache2-foreground"]

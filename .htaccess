@@ -28,6 +28,17 @@ RewriteRule ^api/ - [L]
 # they hold the DB password and password-reset tokens.
 RewriteRule ^\. - [R=404,L]
 
+# Account exports. scripts/export_accounts.php writes deploy/accounts.sql into
+# the project root, and the project root is the document root, so without this
+# rule every bcrypt password hash is downloadable at /deploy/accounts.sql.
+RewriteRule ^deploy/ - [R=404,L]
+
+# Belt and braces: no raw SQL is ever served, wherever it lives.
+RewriteRule \.(sql|dump)$ - [R=404,L]
+
+# Backups and local database sockets, in case one is ever copied into place.
+RewriteRule \.(bak|bak-[0-9]+|sock)$ - [R=404,L]
+
 # Include libraries (admin/inc/) must never be requested directly. They only
 # execute server-side; a direct hit is always a mistake or an attack.
 RewriteRule ^admin/inc/ - [R=404,L]

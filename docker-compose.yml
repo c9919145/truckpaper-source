@@ -5,6 +5,7 @@
 #   cp .env.example .env   # then set TP_DB_PASS
 #   docker compose up -d --build
 #   docker compose exec web php admin/inc/seed.php
+#   docker compose exec web php admin/inc/import_accounts.php /deploy/accounts.sql
 #
 # The site is then on http://localhost:8080. Terminate TLS at a real proxy or
 # host in front of it; see DEPLOY.md.
@@ -48,9 +49,20 @@ services:
       TP_SECURE_COOKIES: ${TP_SECURE_COOKIES:-0}
       TP_SITE_URL: ${TP_SITE_URL:-}
       APACHE_DOCUMENT_ROOT: /var/www/html
+      # docker/entrypoint.sh repoints Apache at $PORT. Locally that stays 80,
+      # which is what WEB_PORT maps above; on Render it becomes 10000.
+      PORT: "80"
+      # Origin that serves listing photos. Empty means serve them from this
+      # container, which local development wants. Production points this at an
+      # object-storage bucket — see DEPLOY.md step 4.
+      TP_IMAGE_BASE: ${TP_IMAGE_BASE:-}
     volumes:
       # Listing photos are large and change rarely; keep them out of the image.
       - ./assets:/var/www/html/assets:ro
+      # Account exports contain bcrypt password hashes. Mounted OUTSIDE the
+      # document root on purpose: inside /var/www/html they would be fetchable
+      # over HTTP by anyone who guesses the filename.
+      - ./deploy:/deploy:ro
 
 volumes:
   db-data:

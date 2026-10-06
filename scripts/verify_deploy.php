@@ -217,6 +217,24 @@ check('admin internals blocked over HTTP', $status === 404 || $status === 403, "
 [$status] = http_get($base . '/admin/inc/.env', false);
 check('no dotfiles exposed', $status === 404 || $status === 403, "HTTP {$status}");
 
+/* The account export is written into the project root, which is also the
+ * document root, so without an .htaccess rule every bcrypt hash is
+ * downloadable at /deploy/accounts.sql. That leak happened once; keep it
+ * permanently guarded. */
+foreach (['/deploy/accounts.sql', '/admin/inc/schema.sql', '/.gitignore', '/.env'] as $probe) {
+    [$status, $body] = http_get($base . $probe);
+    $leaked = $status === 200 && (
+        str_contains($body, '$2y$')
+        || str_contains($body, 'password_hash')
+        || str_contains($body, 'TP_DB_PASS')
+    );
+    check(
+        "{$probe} is not served",
+        !$leaked,
+        $leaked ? 'LEAKS CONTENT — password hashes or credentials' : "HTTP {$status}"
+    );
+}
+
 echo "\n" . str_repeat('=', 72) . "\n";
 echo "{$pass} passed, {$warn} warning(s), {$fail} failed\n";
 if ($fail > 0) {
