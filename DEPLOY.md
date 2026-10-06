@@ -38,9 +38,22 @@ image very large.
 
 ## 2. Copy the code and set the environment
 
+On Render, set these as **dashboard environment variables** — that is the real
+mechanism. `.env` is for local development only.
+
 ```bash
 cp .env.example .env      # then edit it
 ```
+
+`admin/inc/config.php` reads configuration in this order, first match winning:
+
+1. real environment variables (Render, Docker, your shell)
+2. `.env` at the project root
+3. built-in defaults
+
+Step 1 beating step 2 is deliberate — dashboard variables must win over anything
+that happens to be baked into the image. `.env` is git-ignored and `.htaccess`
+returns 404 for dotfiles, so it is never committed or served.
 
 Required:
 
@@ -48,7 +61,8 @@ Required:
   `CREATE DATABASE`/`USE` pair in `admin/inc/schema.sql` too.** That pair is
   load-bearing: `docker-compose.yml` mounts the schema into
   `/docker-entrypoint-initdb.d`, and the MariaDB entrypoint pipes it to the
-  client without selecting a database, so those lines are what pick one.
+  client without selecting a database, so those lines are what pick one. It is
+  also stripped at deploy time in step 3a, because managed providers reject it.
 - `TP_DB_USER` / `TP_DB_PASS`
 - `TP_DB_HOST` / `TP_DB_PORT` — leave unset only for a local socket.
 - `TP_SITE_URL` — public origin, no trailing slash.
@@ -61,25 +75,36 @@ Nothing is hardcoded in the image; `admin/inc/config.php` reads all of it.
 
 ## 3. Create the schema, then load data and accounts
 
-Order matters: schema → listings → accounts.
+Order matters: schema → listings → accounts. The manual steps below are exactly
+what `scripts/deploy.sh` runs, so use whichever you prefer.
 
 ```bash
 # 3a. Schema. A plain SQL script — pipe it to the mysql client, do not run it
-#     with php.
-mysql -h "$TP_DB_HOST" -u "$TP_DB_USER" -p "$TP_DB_NAME" < admin/inc/schema.sql
+#     with php. Managed providers provision the database themselves and the app
+#     user has no CREATE privilege, so the CREATE DATABASE / USE pair at the top
+#     of schema.sql has to go. (docker-compose still needs it, which is why it
+#     lives in the file rather than being removed.)
+grep -vE '^[[:space:]]*(CREATE[[:space:]]+DATABASE|USE[[:space:]]+)' admin/inc/schema.sql \
+  | mysql -h "$TP_DB_HOST" -P "${TP_DB_PORT:-3306}" \
+      -u "$TP_DB_USER" -p --database="$TP_DB_NAME" --default-character-set=utf8mb4
 
 # 3b. Listings + site settings. Regenerates js/data.js from what it just loaded.
-php admin/inc/seed.php
+#     TP_DB_TRANSPORT=tcp is not optional if this machine has a .env pointing at
+#     a local socket — without it a "production" seed quietly writes to the local
+#     database and reports success.
+env TP_DB_TRANSPORT=tcp TP_DB_SOCKET= php admin/inc/seed.php
 
 # 3c. Accounts. Build the dump on the machine that already has the data:
 #       php scripts/export_accounts.php
 #     copy deploy/accounts.sql to the host, then:
-php admin/inc/import_accounts.php deploy/accounts.sql
+env TP_DB_TRANSPORT=tcp TP_DB_SOCKET= \
+  php admin/inc/import_accounts.php deploy/accounts.sql
 ```
 
 `export_accounts.php` emits `REPLACE INTO` statements, so step 3c is safe to
 re-run. It writes to `deploy/`, which is git- and Docker-ignored because the
-file contains bcrypt password hashes. **Delete it once the host is verified.**
+file contains bcrypt password hashes, and `.htaccess` returns 404 for it so it
+cannot be downloaded from the site. **Delete it once the host is verified.**
 
 Two guards protect `seed.php`, and both are worth knowing about:
 
@@ -149,8 +174,9 @@ php scripts/verify_deploy.php https://your-host.example
 ```
 
 It checks the public dataset against the database, confirms the account tables
-are populated, looks for `localhost` references leaking into served HTML, and
-probes the auth endpoint. A clean run is the thing to report.
+are populated, looks for `localhost` references leaking into served HTML, probes
+the auth endpoint, and confirms the account dump and other SQL are not
+downloadable. A clean run is the thing to report.
 
 Two caveats it cannot check for you:
 
@@ -159,14 +185,52 @@ Two caveats it cannot check for you:
 - 46 listings across 7 dealers carry non-resolving `.example` website addresses.
   Phone and email are correct on all 1,029 listings.
 
+## Doing it all in one command
+
+```bash
+export RENDER_API_KEY=...  RENDER_SERVICE_ID=...
+export TP_DB_HOST=...  TP_DB_PORT=3306  TP_DB_NAME=...  TP_DB_USER=...  TP_DB_PASS=...
+export R2_PUBLIC_BASE=https://pub-xxxx.r2.dev      # optional
+
+scripts/deploy.sh --check     # preflight, changes nothing
+scripts/deploy.sh             # sync env -> deploy -> schema -> seed -> accounts -> verify
+```
+
+It refuses to run if any required variable is missing, polls the Render build and
+prints the failure log if it breaks, and shreds `deploy/accounts.sql` once the
+accounts are verified. `scripts/deploy.sh --list` prints your services and IDs.
+
+## Checking the build without Docker
+
+The image is only ever built on the host, so a broken build is discovered at the
+worst moment. Docker is not needed to catch the realistic failures:
+
+```bash
+php scripts/audit_dockerfile.php
+```
+
+It verifies every `COPY` source exists and is not excluded by `.dockerignore`
+(an excluded `data/tp_data.json` means `seed.php` cannot run in the container),
+that any script a `RUN` step executes is executable *and* present in the build
+context, that `ENTRYPOINT`/`CMD`/`ENV PORT` are coherent, and that the 21 files
+the site needs at runtime are actually in the image.
+
 ## Operational notes
 
 - **Do not** delete the local database to "clean up" — it is the only place the
   account data lives unless an export has been taken.
+- **Take a fresh `php scripts/export_accounts.php` before any bulk database
+  operation.** The account export is not in git.
 - `scripts/` is dev-only tooling and is excluded from the runtime image.
   `admin/inc/import_accounts.php` deliberately lives under `admin/inc/` so it
   ships with the image while remaining unreachable over HTTP, since `.htaccess`
   denies the `admin/` directory.
-- A quick Cloudflare tunnel (`scripts/../.xampp-data/tunnel.sh`) is available
-  for local testing but is random and dies when the machine sleeps. It is not a
-  permanent deployment.
+- In `docker-compose.yml`, `./deploy` is bind-mounted at `/deploy`, deliberately
+  **outside** the document root. Mounted inside `/var/www/html` the account dump
+  would be fetchable by anyone who guessed the filename.
+- Render sets `PORT` (10000 by default) but `php:apache` listens on 80, which is
+  why `docker/entrypoint.sh` exists. Without it the service deploys and then 502s
+  every request with nothing useful in the logs.
+- A quick Cloudflare tunnel (`.xampp-data/tunnel.sh`) is available for local
+  testing but is random and dies when the machine sleeps. It is not a permanent
+  deployment.

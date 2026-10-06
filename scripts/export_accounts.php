@@ -101,4 +101,7 @@ foreach ($counts as $t => $n) {
     echo "  {$t}: {$n} row(s)\n";
 }
 echo "\nExported {$total} account row(s) to {$out}\n";
-echo "Next: copy that file to the host and run  php scripts/import_accounts.php <file>\n";
+echo "Next: copy that file to the host and run:\n";
+echo "  env TP_DB_TRANSPORT=tcp TP_DB_SOCKET= \\\n";
+echo "    php admin/inc/import_accounts.php <file>\n";
+echo "Or just run scripts/deploy.sh, which does the whole sequence.\n";
