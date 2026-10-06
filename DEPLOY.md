@@ -54,6 +54,8 @@ Required:
 - `TP_SITE_URL` — public origin, no trailing slash.
 - `TP_SECURE_COOKIES=1` — production only. Forces the `Secure` cookie flag on
   the session and the customer auth cookie.
+- `TP_IMAGE_BASE` — origin that serves listing photos. See step 4. Leave empty
+  to serve them from the web service itself.
 
 Nothing is hardcoded in the image; `admin/inc/config.php` reads all of it.
 
@@ -88,14 +90,59 @@ Two guards protect `seed.php`, and both are worth knowing about:
 - If it cannot read a listing count out of `js/data.js` at all, it refuses
   rather than proceeding blind.
 
-## 4. Terminate TLS
+## 4. Serve the listing photos from object storage
+
+The photographs are 2.03 GB across 5,840 files — far too much to bake into a web
+image or push through a git deploy. They are served from Cloudflare R2 instead.
+
+This needs no data migration. The database stores site-relative paths such as
+`assets/img/220135651/1.jpg`, and `js/app.js` resolves them against
+`window.TP_IMAGE_BASE`. So R2 object keys are byte-for-byte the stored paths,
+and switching between "same origin" and "R2" is one environment variable.
+Paths that are already absolute (168 references to upstream originals on
+`media.sandhills.com`) are left untouched.
+
+```bash
+# One-time: pip3 install --user boto3
+
+# Create a bucket in Cloudflare → R2, then create an API token
+# (R2 → Manage R2 API Tokens → "Object Read & Write" scoped to that bucket).
+
+export R2_ACCOUNT_ID=...      # Cloudflare account ID
+export R2_ACCESS_KEY=...      # from the token
+export R2_SECRET_KEY=...      # from the token
+export R2_BUCKET=truckpaper-assets
+
+python3 scripts/upload_images_r2.py --dry-run   # reports the plan, no credentials needed
+python3 scripts/upload_images_r2.py             # uploads, then verifies every key
+```
+
+Enable **Public access** on the bucket (Settings → Public access) and set:
+
+```bash
+export R2_PUBLIC_BASE=https://pub-<account-id>.r2.dev
+```
+
+Then set `TP_IMAGE_BASE` on the web service to that value. The Dockerfile runs
+`docker/render-config.sh` at build time, which writes `js/config.js` from it, so
+changing the bucket means rebuilding the service.
+
+The uploader is idempotent and resumable — keys already in the bucket are
+skipped, so re-running after an interruption is cheap. It finishes by checking
+every local path against the bucket listing and fails if anything is missing,
+so a partial upload cannot pass silently.
+
+To serve photos from the web service instead, leave `TP_IMAGE_BASE` empty and
+bind-mount `assets/` — fine for local work, not for 2 GB in production.
+
+## 5. Terminate TLS
 
 `.htaccess` redirects HTTP to HTTPS automatically, except on `localhost`, and
 `TP_SECURE_COOKIES=1` is what actually makes cookies secure. Terminate TLS at
 your host or reverse proxy, and confirm the proxy passes through `X-Forwarded-Proto`
 so PHP sees the request as HTTPS.
 
-## 5. Verify before announcing the URL
+## 6. Verify before announcing the URL
 
 ```bash
 php scripts/verify_deploy.php https://your-host.example
