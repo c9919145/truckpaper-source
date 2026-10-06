@@ -2,11 +2,19 @@
 declare(strict_types=1);
 
 /**
- * Central configuration.
+* Central configuration.
  *
  * Production is configured entirely through environment variables so no
  * credential is ever committed or served to the browser. Local development
- * (the bundled XAMPP stack) falls back to the socket + password file.
+ * falls back to a .env file at the project root (never committed).
+ *
+ * Configuration is read in this order, first match winning:
+ *   1. real environment variables  (Render, Docker, your shell)
+ *   2. .env at the project root    (local development only)
+ *   3. the built-in defaults below
+ *
+ * Step 1 beating step 2 is deliberate: on Render the dashboard variables must
+ * win over anything that happens to be in the image.
  *
  * Required in production:
  *   TP_DB_HOST  MySQL host (e.g. 127.0.0.1 or a managed host)
@@ -16,11 +24,59 @@ declare(strict_types=1);
  *
  * Optional:
  *   TP_DB_PORT       default 3306
- *   TP_DB_SOCKET     use a unix socket instead of TCP (local dev)
+ *   TP_DB_SOCKET     use a unix socket instead of TCP (local dev only)
  *   TP_DB_PASSWORD_FILE  read the password from a file instead of the env
  *   TP_SECURE_COOKIES "1" to force the Secure cookie flag; otherwise it is
  *                      derived from whether the request arrived over HTTPS
  */
+
+/**
+ * Load .env into the environment without clobbering variables that are already
+ * set. Values may be quoted, and # starts a comment.
+ *
+ * Deliberately tiny rather than a dependency: this is the only place the app
+ * parses configuration, and it has to behave identically on every host.
+ */
+function tp_load_dotenv(): void
+{
+    $file = dirname(__DIR__, 2) . '/.env';
+    if (!is_file($file) || !is_readable($file)) {
+        return;
+    }
+    foreach (file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+        $line = trim($line);
+        if ($line === '' || str_starts_with($line, '#') || !str_contains($line, '=')) {
+            continue;
+        }
+        [$key, $value] = explode('=', $line, 2);
+        $key = trim($key);
+        $value = trim($value);
+        if ($key === '' || preg_match('/^[A-Za-z_][A-Za-z0-9_.]*$/', $key) !== 1) {
+            continue;
+        }
+        /* Real environment variables win. */
+        if (getenv($key) !== false || isset($_SERVER[$key]) || isset($_ENV[$key])) {
+            continue;
+        }
+        if (strlen($value) >= 2
+            && ($value[0] === '"' || $value[0] === "'")
+            && $value[-1] === $value[0]
+        ) {
+            $value = substr($value, 1, -1);
+        } else {
+            /* Strip a trailing unquoted comment: PORT=8080 # local */
+            $hash = strpos($value, ' #');
+            if ($hash !== false) {
+                $value = rtrim(substr($value, 0, $hash));
+            }
+        }
+        $_ENV[$key] = $value;
+        $_SERVER[$key] = $value;
+        putenv("{$key}={$value}");
+    }
+}
+
+tp_load_dotenv();
 
 /** Read an environment value across the various ways PHP exposes them. */
 function tp_env(string $key, ?string $default = null): ?string
@@ -48,11 +104,19 @@ function tp_is_https(): bool
 
 /* ——— Database ——— */
 
-// Prefer the unix socket when it actually exists; otherwise use TCP.
-$socket = tp_env('TP_DB_SOCKET', '/Users/macbook/.trucking-db/mysql.sock');
-$useSocket = ($socket !== '' && $socket !== null && file_exists($socket))
-    ? $socket
-    : (tp_env('TP_DB_SOCKET_EXPLICIT') ? $socket : null);
+// A unix socket is only ever appropriate for a database on this machine.
+// The default is deliberately empty: this used to be a hardcoded absolute path
+// (/Users/macbook/...), which meant a machine-specific value inside application
+// config, and — worse — a silent redirect whenever TP_DB_HOST was local. Setting
+// TP_DB_HOST=127.0.0.1 against a remote server would quietly write to the
+// database next to this file instead. Local dev declares the socket in .env.
+//
+// TP_DB_TRANSPORT=tcp forces TCP even when a socket is configured, because
+// .env keeps refilling TP_DB_SOCKET. Deploy tooling needs a way to say "this
+// run targets the remote database" that the local .env cannot override.
+$transport = strtolower((string) tp_env('TP_DB_TRANSPORT', ''));
+$socket = $transport === 'tcp' ? '' : tp_env('TP_DB_SOCKET', '');
+$useSocket = ($socket !== '' && $socket !== null && file_exists($socket)) ? $socket : null;
 
 define('TP_DB_SOCKET', $useSocket ?? '');
 define('TP_DB_HOST',   tp_env('TP_DB_HOST', '127.0.0.1'));
