@@ -178,12 +178,24 @@ are populated, looks for `localhost` references leaking into served HTML, probes
 the auth endpoint, and confirms the account dump and other SQL are not
 downloadable. A clean run is the thing to report.
 
-Two caveats it cannot check for you:
+Run the interaction suite as well:
 
-- The detail-page gallery thumbnails are not interactive — they render but do
-  not swap the main image. Pre-existing, unrelated to deployment.
-- 46 listings across 7 dealers carry non-resolving `.example` website addresses.
-  Phone and email are correct on all 1,029 listings.
+```bash
+node scripts/interaction-tests.js http://your-host
+```
+
+It clicks gallery thumbnails and asserts the main image actually swaps, then
+checks the served dataset for seller links that cannot resolve. That covers
+behaviour a screenshot cannot see — a gallery that renders correctly but does
+nothing looks identical either way. Both scripts expect to be run against a
+served origin, not the filesystem.
+
+Seller links are guarded twice: the data is cleaned at the source by
+`scripts/backfill_contacts.php`, and `js/app.js` refuses to render an anchor for
+a reserved TLD even if stale data reaches the browser. The seven house names
+without a public site (Big Iron, KSC Leasing Co, Copart-style lot, IAA Auctions,
+Elite Equipment LLC, Mount Truck Sales, Truck and Van Outlet) print as plain
+text on their 46 listings; phone and email are correct on all 1,029.
 
 ## Doing it all in one command
 

@@ -142,6 +142,22 @@ function dealerDomain(string $dealer): string
     return $slug . '.com';
 }
 
+/* RFC 2606 reserves .example/.test/.invalid/.localhost, so a seller link built
+ * on one is a dead link by construction. Seven house names in the curated
+ * table (Copart-style lot, Big Iron, KSC Leasing Co, ...) have no public site;
+ * they must render as plain text rather than as a link that always fails. */
+function is_placeholder_site(string $url): bool
+{
+    $host = strtolower((string) preg_replace('#^https?://(www\.)?#', '', trim($url)));
+    $host = rtrim($host, '/');
+    foreach (['.example', '.test', '.invalid', '.localhost'] as $tld) {
+        if ($host === ltrim($tld, '.') || str_ends_with($host, $tld)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* The generator carries a hand-curated dealer -> area/domain table for its 45
  * dealers. Reuse it as the authority so a backfill never downgrades a known
  * area code to one derived from a stray state value in the scraped import. */
@@ -189,7 +205,7 @@ foreach ($all as $r) {
     if (!empty($dec['state'])) {
         $statesByDealer[$dealer][(string) $dec['state']] = ($statesByDealer[$dealer][(string) $dec['state']] ?? 0) + 1;
     }
-    if (!empty($dec['website'])) {
+    if (!empty($dec['website']) && !is_placeholder_site((string) $dec['website'])) {
         $siteByDealer[$dealer] = (string) $dec['website'];
     }
     $rows[] = ['id' => (int) $r['id'], 'data' => $dec, 'raw' => $r['data']];
@@ -202,6 +218,9 @@ foreach (array_keys($statesByDealer) as $dealer) {
     if (isset($curated[$dealer])) {
         $c = $curated[$dealer];
         $site = $siteByDealer[$dealer] ?? ('https://www.' . $c['domain']);
+        if (is_placeholder_site($site)) {
+            $site = '';       /* no public site: render the dealer as text */
+        }
         $identity[$dealer] = [
             'area'     => $c['area'],
             'exchange' => $c['exchange'],
@@ -241,6 +260,9 @@ foreach (array_keys($statesByDealer) as $dealer) {
 
     /* Keep a real site when the import had one; otherwise derive a domain. */
     $website = $siteByDealer[$dealer] ?? ('https://www.' . dealerDomain($dealer));
+    if (is_placeholder_site($website)) {
+        $website = '';
+    }
     $host    = preg_replace('#^https?://(www\.)?#', '', $website) ?? $website;
     $host    = rtrim($host, '/');
 
@@ -285,7 +307,10 @@ foreach ($rows as $ri => $row) {
         }
         $rows[$ri]['data'] = $dec;
         $encoded = json_encode($dec, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        if ($encoded !== $row['raw']) {
+        /* Compare decoded values, not the encoded string: rows seed compact
+         * while this script encodes pretty, so a string compare reports every
+         * row as changed and rewrites all 1,029 of them for formatting alone. */
+        if (json_decode((string) $row['raw'], true) !== $dec) {
             $changed++;
             if (!$dry) {
                 $upd->execute([$encoded, $row['id']]);
@@ -297,7 +322,12 @@ foreach ($rows as $ri => $row) {
     $dec['phone']   = $pinPhone !== null
         ? $pinPhone
         : '+1 ' . $idn['area'] . '-' . $idn['exchange'] . '-' . str_pad((string) mt_rand(0, 9999), 4, '0', STR_PAD_LEFT);
-    $dec['email']   = $pinEmail ?? $idn['email'];
+    $email  = $pinEmail ?? $idn['email'];
+    $domain = strtolower(substr((string) $email, (int) strrpos((string) $email, '@')));
+    if ($domain !== '' && is_placeholder_site('http://' . ltrim($domain, '@'))) {
+        $email = '';       /* nobody can receive mail at @*.example */
+    }
+    $dec['email']   = $email;
     $dec['website'] = $idn['website'];
 
     /* Write the updated copy back into $rows. PHP arrays copy on assign, so
@@ -306,7 +336,7 @@ foreach ($rows as $ri => $row) {
     $rows[$ri]['data'] = $dec;
 
     $encoded = json_encode($dec, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-    if ($encoded !== $row['raw']) {
+    if (json_decode((string) $row['raw'], true) !== $dec) {
         $changed++;
         if (!$dry) {
             $upd->execute([$encoded, $row['id']]);

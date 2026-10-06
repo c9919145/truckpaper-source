@@ -316,6 +316,28 @@
       return IMAGE_BASE ? IMAGE_BASE + "/" + s : s;
     }
 
+    /* RFC 2606 reserves .example/.test/.invalid/.localhost, so any seller link
+     * built on one is a dead link by construction. Rendering it as an anchor
+     * hands the user a 404 for the one thing they clicked: the seller. Return
+     * the URL only when it can actually resolve, and the seller name prints as
+     * plain text otherwise. A belt-and-braces guard — the data is already
+     * cleaned at the source (scripts/backfill_contacts.php). */
+    function sellerSite(url) {
+      const raw = String(url ?? "").trim();
+      if (!raw) return "";
+      const m = raw.match(/^[a-z][a-z0-9+.-]*:\/\//i);
+      if (!m) return "";
+      const host = raw
+        .slice(m[0].length)
+        .split(/[/?#]/)[0]
+        .toLowerCase()
+        .replace(/^www\./, "");
+      if (!host || !host.includes(".")) return "";
+      const tld = host.slice(host.lastIndexOf("."));
+      if ([".example", ".test", ".invalid", ".localhost"].includes(tld)) return "";
+      return raw;
+    }
+
     /* ---------- slug <-> canonical name maps (from data) ---------- */
     const catBySlug = {};
     const cats = data.categories || [];
@@ -1309,7 +1331,7 @@
         </div>
         <div class="seller">
           <span>Seller</span>: ${
-            L.website
+            sellerSite(L.website)
               ? `<a href="${esc(L.website)}" target="_blank" rel="noopener" aria-label="${esc(
                   L.dealer
                 )} (Opens in a new tab)">${esc(L.dealer)}</a>`

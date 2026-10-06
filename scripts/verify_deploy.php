@@ -96,6 +96,42 @@ if (is_file($public)) {
 check('js/data.js is present and parseable', $advertised > 0, "advertises {$advertised}");
 check('js/data.js agrees with the database', $advertised === $dbCount, "data.js={$advertised} db={$dbCount}");
 
+/* RFC 2606 reserves .example/.test/.invalid/.localhost, so a seller link built
+ * on one can never resolve. Shipping one hands the user a dead link for the
+ * single thing they clicked. Checked in the database and in the generated
+ * public file, because either one alone can go stale. */
+$reservedTld = '/(?:^|\.)(?:example|test|invalid|localhost)$/i';
+$dead = [];
+foreach ($pdo->query('SELECT data FROM listings') as $r) {
+    $d = json_decode((string) $r['data'], true);
+    $host = strtolower((string) ($d['website'] ?? ''));
+    $host = preg_replace('#^[a-z]+://(?:www\.)?#', '', $host);
+    $host = rtrim(explode('/', $host)[0]);
+    if ($host !== '' && preg_match($reservedTld, $host)) {
+        $dead[] = (int) ($d['id'] ?? 0) . ' ' . $host;
+    }
+}
+check('no reserved-TLD seller link in the database', $dead === [], count($dead) . ' found' . ($dead ? ' (' . $dead[0] . ')' : ''));
+
+/* Same scan on the file the browser actually fetches: the database can be
+ * clean while a stale js/data.js still serves the dead link. */
+$deadPublic = [];
+if (isset($decoded) && is_array($decoded['listings'] ?? null)) {
+    foreach ($decoded['listings'] as $l) {
+        $host = strtolower((string) ($l['website'] ?? ''));
+        $host = preg_replace('#^[a-z]+://(?:www\.)?#', '', $host);
+        $host = rtrim(explode('/', $host)[0]);
+        if ($host !== '' && preg_match($reservedTld, $host)) {
+            $deadPublic[] = (int) ($l['id'] ?? 0) . ' ' . $host;
+        }
+    }
+}
+check(
+    'no reserved-TLD seller link in js/data.js',
+    $deadPublic === [],
+    count($deadPublic) . ' found' . ($deadPublic ? ' (' . $deadPublic[0] . ')' : '')
+);
+
 /* A truncated mirror is the failure that silently blanks the public site, so
  * check the two really line up rather than just comparing counts. */
 if ($mirrorCount > 0) {

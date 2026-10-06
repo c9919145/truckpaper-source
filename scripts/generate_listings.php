@@ -612,6 +612,17 @@ foreach ($catNames as $ci => $catName) {
         $email   = $mailLocal . '@' . $domain;
         $website = 'https://www.' . $domain;
 
+        /* `.example` is reserved by RFC 2606 and can never resolve, so a seller
+         * link built from it is a dead link by construction. Seven house names
+         * (Copart-style lot, Big Iron, KSC Leasing Co, ...) have no public site
+         * of their own; emitting an empty website makes the UI print the dealer
+         * as plain text, which is honest. Guessing a plausible real domain
+         * would send buyers to a company that has never heard of the lot. */
+        if (str_ends_with($domain, '.example')) {
+            $website = '';
+            $email   = '';   /* likewise a @*.example mailbox cannot receive mail */
+        }
+
         $make   = pick(array_keys($catSpec['makes']));
         $model  = pick($catSpec['makes'][$make]);
         $year   = between(2009, 2026);
