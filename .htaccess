@@ -39,6 +39,22 @@ RewriteRule \.(sql|dump)$ - [R=404,L]
 # Backups and local database sockets, in case one is ever copied into place.
 RewriteRule \.(bak|bak-[0-9]+|sock)$ - [R=404,L]
 
+# Server-side tooling is not a web asset. These ship in the image because the
+# container needs them (docker/entrypoint.sh is the ENTRYPOINT), but nobody has
+# any business downloading them over HTTP — they expose the local datadir path
+# and how the stack is put together. Blocked here rather than via .dockerignore,
+# which cannot: the container genuinely requires these files.
+RewriteRule ^(docker|scripts|reference)/ - [R=404,L]
+RewriteRule \.(sh|py|sql|ini|conf)$ - [R=404,L]
+
+# The Python dev server and the XAMPP launcher are local conveniences. Not
+# secrets, but not public either.
+RewriteRule ^(server\.py|xampp-start\.sh)$ - [R=404,L]
+
+# Working documents. AUDIT-REPORT.md records internal findings including local
+# filesystem paths, and nothing in the app references it.
+RewriteRule ^(AUDIT-REPORT\.md|CLAUDE\.md|AGENTS\.md|DEPLOY\.md)$ - [R=404,L]
+
 # Include libraries (admin/inc/) must never be requested directly. They only
 # execute server-side; a direct hit is always a mistake or an attack.
 RewriteRule ^admin/inc/ - [R=404,L]

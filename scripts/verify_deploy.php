@@ -221,7 +221,17 @@ check('no dotfiles exposed', $status === 404 || $status === 403, "HTTP {$status}
  * document root, so without an .htaccess rule every bcrypt hash is
  * downloadable at /deploy/accounts.sql. That leak happened once; keep it
  * permanently guarded. */
-foreach (['/deploy/accounts.sql', '/admin/inc/schema.sql', '/.gitignore', '/.env'] as $probe) {
+foreach ([
+    '/deploy/accounts.sql',
+    '/admin/inc/schema.sql',
+    '/.gitignore',
+    '/.env',
+    '/xampp-start.sh',
+    '/server.py',
+    '/docker/entrypoint.sh',
+    '/docker/render-config.sh',
+    '/scripts/upload_images_r2.py',
+] as $probe) {
     [$status, $body] = http_get($base . $probe);
     $leaked = $status === 200 && (
         str_contains($body, '$2y$')
