@@ -45,11 +45,16 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
      * against an instant local server and a slow remote CDN alike. */
     const t0 = Date.now();
     while (Date.now() - t0 < timeoutMs) {
-      const ok = await ev(`!!(window.TP_DATA && document.querySelector('.listing-card-grid, .detail-page, .dealer-grid, form'))`).catch(() => false);
+      const ok = await ev(`!!(window.TP_DATA && (document.querySelector('.listing-card-grid, .detail-page, .dealer-grid, .watch-list-grid, form') || (document.querySelector('#listings')?.children.length > 0 && document.querySelector('h1')?.textContent.trim() !== 'Sleeper Trucks For Sale')))`).catch(() => false);
       if (ok) return;
       await wait(200);
     }
     throw new Error('app did not become ready within ' + timeoutMs + 'ms');
+  };
+  const until = async (expr, timeoutMs = 10000) => {
+    const t0 = Date.now(); let v;
+    while (Date.now() - t0 < timeoutMs) { v = await ev(expr).catch(() => null); if (v) return v; await wait(200); }
+    return v;
   };
   const go = async (url) => { events.length = 0; await send('Page.navigate', { url: BASE + url }); await ready(); await wait(250); };
   const settle = () => send('Runtime.evaluate', { expression: 'new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))', awaitPromise: true });
@@ -191,13 +196,47 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
     return `clicked; localStorage keys: ${r.stored || '(none)'}`;
   });
 
+  await step('watch list survives a navigation', async () => {
+    await go('/watch-list');
+    const hadSaved = await ev(`!!document.querySelector('.clear-watchlist')`);
+    if (hadSaved) { await ev(`document.querySelector('.clear-watchlist').click()`); await wait(400); }
+    const empty = await ev(`document.querySelector('#main-content,main')?.textContent.includes('watch list is empty')`);
+    if (empty !== true) throw new Error('watch-list empty state missing');
+    await go('/listing/260172923');
+    await ev(`(()=>{const b=document.querySelector('.image-watchlist,[data-watch],.watchlist-btn');if(!b)return 'no-btn';b.click();return 'ok'})()`);
+    await wait(400);
+    await go('/watch-list');
+    const saved = await ev(`document.querySelectorAll('.watch-list-grid .listing-card-grid').length`);
+    if (!saved) throw new Error('favorited listing not shown on watch list');
+    noErrs(); return `empty-state=yes, saved=${saved}`;
+  });
+
+  await step('sale/rental toggles filter the inventory', async () => {
+    await go('/');
+    const tot = async () => (await ev(`document.querySelector('#results-count,#results-count-top')?.textContent.trim() || ''`));
+    const num = (t) => Number((t.match(/of\s+([\d,]+)/i) || [])[1]?.replace(/,/g, ''));
+    const all = await tot();
+    const rentClick = await ev(`(()=>{const b=document.querySelector('#rental-toggle');if(!b)return 'missing';b.click();return 'ok'})()`);
+    if (rentClick !== 'ok') throw new Error('rental toggle missing');
+    await wait(1200); await settle();
+    const rent = await tot();
+    const saleClick = await ev(`(()=>{const b=document.querySelector('#sale-toggle');if(!b)return 'missing';b.click();return 'ok'})()`);
+    if (saleClick !== 'ok') throw new Error('sale toggle missing');
+    await wait(1200); await settle();
+    const sale = await tot();
+    if (!num(all) || !num(rent) || !num(sale)) throw new Error(`counts unreadable: all="${all}" rent="${rent}" sale="${sale}"`);
+    if (num(rent) >= num(all)) throw new Error(`rent count ${num(rent)} did not shrink below all ${num(all)}`);
+    if (num(sale) !== num(all)) throw new Error(`sale count ${num(sale)} did not return to all ${num(all)}`);
+    noErrs(); return `all=${num(all)} rent=${num(rent)} sale=${num(sale)}`;
+  });
+
   await step('login form validates and rejects bad creds', async () => {
     await go('/login');
     const has = await ev(`!!document.querySelector('#auth-email,#auth-password')`);
     if (!has) throw new Error('login form fields missing');
     await ev(`(()=>{const e=document.querySelector('#auth-email'),p=document.querySelector('#auth-password');e.value='nobody@example.invalid';p.value='wrongpassword123';e.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('form').requestSubmit()})()`);
-    await wait(1800);
-    const r = await ev(`({err:document.querySelector('.auth-error')?.textContent.trim(),ok:document.querySelector('.auth-ok')?.textContent.trim()})`);
+    const r = await until(`(()=>{const e=document.querySelector('.auth-error'),o=document.querySelector('.auth-ok');const et=e&&e.textContent.trim(),ot=o&&o.textContent.trim();return et?{err:et}:ot?{ok:ot}:null})()`);
+    if (!r) throw new Error('login rejected result never appeared');
     if (!r.err) throw new Error('bad credentials did not produce an error (expected rejection)');
     const bad = errsNow().filter(e => !/Failed to load resource/i.test(JSON.stringify(e.params)));
     return `rejected with "${r.err.slice(0,60)}"`;
