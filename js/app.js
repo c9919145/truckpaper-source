@@ -1139,9 +1139,9 @@
       const dots = imgs
         .map(
           (_, i) =>
-            `<li class="${i === 0 ? "slick-active" : ""}" data-slide="${i}"><div><i tabindex="0" class="${
-              i === 0 ? "fas" : "far"
-            } fa-circle"></i></div></li>`
+`<li class="${i === 0 ? "slick-active" : ""}" data-slide="${i}"><div><i role="button" tabindex="0" aria-label="Go to photo ${i + 1}" class="${
+                i === 0 ? "fas" : "far"
+              } fa-circle"></i></div></li>`
         )
         .join("");
       return `<div class="listing-image">
@@ -1154,11 +1154,11 @@
           </span>
           <a data-route href="${esc(detailHref(L))}" aria-label="View Details For ${esc(L.title)}">
             <div class="slick-slider">
-              <i class="fas fa-chevron-left arrow arrow-left" role="button" tabindex="0" aria-label=""></i>
+              <i class="fas fa-chevron-left arrow arrow-left" role="button" tabindex="0" aria-label="Previous photo"></i>
               <div class="slick-list">
                 <div class="slick-track">${allSlides}</div>
               </div>
-              <i class="fas fa-chevron-right arrow arrow-right" role="button" tabindex="0" aria-label=""></i>
+              <i class="fas fa-chevron-right arrow arrow-right" role="button" tabindex="0" aria-label="Next photo"></i>
               <div class="slick-dots"><ul>${dots}</ul></div>
             </div>
           </a>
@@ -2535,6 +2535,26 @@
           e.preventDefault();
           e.stopPropagation();
         }
+      });
+      /* keyboard activation for the carousel arrows/dots (role=button) */
+      root.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        const target = elt(e.target);
+        const card = target.closest(".listing-card-grid");
+        if (!card) return;
+        const arrow = target.closest(".arrow");
+        const dot = target.closest(".slick-dots li[data-slide]");
+        if (!arrow && !dot) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const track = $(".slick-track", card);
+        const slides = $$(".slick-slide", track);
+        if (!slides.length) return;
+        const idx = $$(".slick-slide", track).findIndex((s) => s.classList.contains("slick-active"));
+        const current = idx === -1 ? 0 : idx;
+        if (dot) goto(card, Number(dot.dataset.slide));
+        else if (arrow.classList.contains("arrow-left")) goto(card, current - 1);
+        else goto(card, current + 1);
       });
       root.addEventListener("click", (e) => {
         const card = elt(e.target).closest(".listing-card-grid");
