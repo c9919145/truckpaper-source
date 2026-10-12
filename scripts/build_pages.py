@@ -232,7 +232,7 @@ def main():
     (out / "404.html").write_text(html, encoding="utf-8")
     (out / "js").mkdir(parents=True, exist_ok=True)
     (out / "js" / "app.js").write_text(js, encoding="utf-8")
-    for name in ("router.js", "auth.js", "data.js", "config.js"):
+    for name in ("router.js", "auth.js", "api.js", "seller.js", "data.js", "config.js"):
         shutil.copy2(REPO / "js" / name, out / "js" / name)
     (out / "js" / "config.js").write_text(build_config(base), encoding="utf-8")
 

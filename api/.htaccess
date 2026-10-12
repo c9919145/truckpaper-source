@@ -1,4 +1,10 @@
 RewriteEngine On
 
-# Map js/auth.js' /api/auth/* POSTs to auth.php.
+# Customer-account auth (js/auth.php) keeps its exact endpoints.
 RewriteRule ^auth/(login|register|forgot-password|reset-password|logout)$ auth.php [L]
+
+# Everything else under /api/* is handled by the JSON front controller.
+# (auth.php' endpoints are intentionally excluded so their POST bodies are
+# not repurposed by the generic body parser.)
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [QSA,L]

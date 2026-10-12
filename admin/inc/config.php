@@ -139,7 +139,10 @@ if ($pass === null) {
 define('TP_DB_PASS', $pass);
 
 define('TP_PROJECT_DIR', dirname(__DIR__, 2));
-define('TP_PUBLIC_DATA', TP_PROJECT_DIR . '/js/data.js');
+/* Where regen_public_data() writes the static bundle. Overridable so tests and
+ * tooling can regenerate without touching the committed js/data.js. */
+$tpPublicData = tp_env('TP_PUBLIC_DATA');
+define('TP_PUBLIC_DATA', ($tpPublicData !== null && $tpPublicData !== '') ? $tpPublicData : TP_PROJECT_DIR . '/js/data.js');
 define('TP_ADMIN_DIR',   __DIR__);
 
 /**

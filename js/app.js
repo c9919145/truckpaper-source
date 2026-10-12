@@ -9,7 +9,14 @@
     const data = window.TP_DATA;
     const auth = window.TP_AUTH;
     const domReady = document.readyState !== "loading";
-    if (!data || !auth || !domReady) {
+    /* When js/api.js is present it probes the backend and may replace
+     * window.TP_DATA with live data; wait for that decision — success or
+     * fallback — so the API wins the race when it is reachable. The module
+     * always settles (its own fetch timeout guarantees it), so this never
+     * stalls the boot. */
+    const api = window.TP_API;
+    const apiSettled = !api || api.settled;
+    if (!data || !auth || !domReady || !apiSettled) {
       if (!domReady) document.addEventListener("DOMContentLoaded", boot);
       const iv = window.setInterval(function () {
         boot();
@@ -22,7 +29,7 @@
           root.innerHTML =
             '<div class="data-error" role="alert"><strong>Site scripts did not load</strong> — js/data.js or js/auth.js did not run. Refresh to retry.</div>';
       };
-      window.setTimeout(dropError, 5000);
+      window.setTimeout(dropError, api ? 9000 : 5000);
       return;
     }
     started = true;
@@ -2111,18 +2118,9 @@
     }
 
     function dealerPortalPageHtml() {
-      return `<div class="info-page">
+      return `<div class="info-page" data-seller-portal>
         <h2>Dealer Portal</h2>
-        <p>The Dealer Portal is where Sandhills dealers manage their TruckPaper.com presence — listings, advertising,
-        hosted websites, and market reports.</p>
-        <ul class="info-list">
-          <li><a data-route href="/sell">List new equipment</a></li>
-          <li><a data-route href="/hosted-websites">Get a hosted dealer website</a></li>
-          <li><a data-route href="/advertising">Run targeted advertising</a></li>
-          <li><a data-route href="/market-reports">Pull market reports</a></li>
-        </ul>
-        <p class="info-note">Not a dealer yet? Talk to us at <strong>800-247-4868</strong> or <a href="mailto:c9919145@gmail.com">email</a>.
-        A full dealer-login backend is on the roadmap; this demo manages portal access locally.</p>
+        <p class="info-note">Loading the Dealer Portal…</p>
       </div>`;
     }
 
@@ -2270,6 +2268,9 @@
       root.innerHTML = html;
       bindStaticPage(root, st);
       setupInteractions();
+      if (st.view === "dealer-portal" && window.TP_SELLER_PORTAL) {
+        window.TP_SELLER_PORTAL.mount(root.querySelector("[data-seller-portal]"));
+      }
       if (window.location.hash) {
         const target = document.getElementById(window.location.hash.slice(1));
         if (target) {

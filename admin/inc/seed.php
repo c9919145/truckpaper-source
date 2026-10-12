@@ -22,6 +22,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/migrations.php';
 
 $argvFlags = array_slice($argv, 1);
 $regen = !in_array('--no-regen', $argvFlags, true);
@@ -39,28 +40,145 @@ if (!is_array($tp) || !isset($tp['listings']) || !is_array($tp['listings'])) {
     exit(1);
 }
 
-$db   = db();
+$db = db();
 
+$db->exec('SET FOREIGN_KEY_CHECKS = 0');
 $db->exec('TRUNCATE TABLE listings');
 $db->exec('TRUNCATE TABLE site_meta');
+$db->exec('TRUNCATE TABLE categories');
+$db->exec('TRUNCATE TABLE makes');
+$db->exec('TRUNCATE TABLE models');
+$db->exec('TRUNCATE TABLE dealers');
+$db->exec('TRUNCATE TABLE listing_images');
+$db->exec('DELETE FROM favorites'); /* FK on listings; repopulate below */
+$db->exec('SET FOREIGN_KEY_CHECKS = 1');
 
 $db->beginTransaction();
 try {
+    /* ———— dealers (one row per distinct name, bound to nothing yet) ———— */
+    $dealerIds = [];
+    $dealerSt = $db->prepare('INSERT INTO dealers (name, slug, phone, website, email_contact, city, state, bio, featured, approved)
+                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)');
+    foreach ($tp['listings'] as $l) {
+        $name = trim((string) ($l['dealer'] ?? ''));
+        if ($name === '') {
+            continue;
+        }
+        if (isset($dealerIds[$name])) {
+            continue;
+        }
+        $slug = tp_slugify($name);
+        if (tp_slug_taken($db, $slug, null, 'dealers')) {
+            $slug .= '-' . substr(hash('sha1', $name), 0, 6);
+        }
+        $dealerSt->execute([
+            $name,
+            $slug,
+            (string) ($l['phone'] ?? ''),
+            (string) ($l['website'] ?? ''),
+            (string) ($l['email'] ?? ''),
+            (string) ($l['city'] ?? ''),
+            (string) ($l['state'] ?? ''),
+            null,
+            (int) ($l['isFeatured'] ?? 0),
+        ]);
+        $dealerIds[$name] = (int) $db->lastInsertId();
+    }
+
+    /* ———— taxonomy tables (names normalized; SQL collation is
+     *    case-insensitive and ignores trailing spaces, so dedupe in PHP) ———— */
+    $categoryCounts = [];
+    $makeCounts = [];
+    $modelCounts = []; /* "make|model" → count */
+    foreach ($tp['listings'] as $l) {
+        $cat = trim((string) ($l['category'] ?? 'Sleeper Trucks'));
+        $mk  = trim((string) ($l['manufacturer'] ?? ''));
+        $md  = trim((string) ($l['model'] ?? ''));
+        $categoryCounts[$cat] = ($categoryCounts[$cat] ?? 0) + 1;
+        if ($mk !== '') {
+            $makeCounts[$mk] = ($makeCounts[$mk] ?? 0) + 1;
+            if ($md !== '') {
+                $modelCounts[$mk . '|' . $md] = ($modelCounts[$mk . '|' . $md] ?? 0) + 1;
+            }
+        }
+    }
+    arsort($categoryCounts);
+    arsort($makeCounts);
+    arsort($modelCounts);
+
+    $makeSlugToId = [];
+    $ord = 0;
+    $catSt = $db->prepare('INSERT IGNORE INTO categories (slug, name, ord) VALUES (?, ?, ?)');
+    foreach ($categoryCounts as $name => $c) {
+        $catSt->execute([tp_slugify($name), $name, $ord++]);
+    }
+    $ord = 0;
+    $makeSt = $db->prepare('INSERT IGNORE INTO makes (slug, name, ord) VALUES (?, ?, ?)');
+    foreach ($makeCounts as $name => $c) {
+        $makeSt->execute([tp_slugify($name), $name, $ord++]);
+    }
+    foreach ($db->query('SELECT id, name FROM makes') as $r) {
+        $makeSlugToId[$r['name']] = (int) $r['id'];
+    }
+    $ord = 0;
+    $seenModels = [];
+    $modelSt = $db->prepare('INSERT INTO models (make_id, name, ord) VALUES (?, ?, ?)');
+    foreach ($modelCounts as $key => $c) {
+        [$mk, $md] = explode('|', $key, 2);
+        $makeId = $makeSlugToId[$mk] ?? null;
+        if ($makeId === null) {
+            continue;
+        }
+        $dedupeKey = $makeId . '|' . mb_strtolower($md);
+        if (isset($seenModels[$dedupeKey])) {
+            continue;
+        }
+        $seenModels[$dedupeKey] = true;
+        $modelSt->execute([$makeId, $md, $ord++]);
+    }
+
+    /* ———— listings ———— */
     $ins = $db->prepare(
         'INSERT INTO listings
             (id, ord, data, title, category, manufacturer, model, year, price,
              condition_name, state_name, location, dealer, vin, updated,
-             isAT, isEF, isFeatured, isPremium)
+             isAT, isEF, isFeatured, isPremium,
+             slug, status, seller_id, mileage, horsepower, hours, engine,
+             transmission, fuel_type, drive, axle, weight_rating, approved_at)
          VALUES
             (:id, :ord, :data, :title, :category, :manufacturer, :model, :year, :price,
              :cond, :state, :location, :dealer, :vin, :updated,
-             :isAT, :isEF, :isFeatured, :isPremium)'
+             :isAT, :isEF, :isFeatured, :isPremium,
+             :slug, :status, :seller_id, :mileage, :horsepower, :hours, :engine,
+             :transmission, :fuel_type, :drive, :axle, :weight_rating, NOW())'
     );
 
-    $team_membership = 0;
+    $slugs = [];
     foreach ($tp['listings'] as $i => $l) {
         $id = $l['id'] ?? (260000000 + $i);
         $m  = listing_mirrors($l);
+        $s  = $l['specs'] ?? [];
+        $specNum = static function (mixed $v): ?int {
+            if ($v === null || (is_string($v) && trim($v) === '')) {
+                return null;
+            }
+            $n = (int) preg_replace('/[^0-9]/', '', (string) $v);
+            return $n >= 0 ? $n : null;
+        };
+        $base = tp_slugify($m['title']);
+        if ($base === 'listing') {
+            $base = tp_slugify($m['manufacturer'] . '-' . $m['model'] . '-' . $m['year']);
+        }
+        $slug = $base;
+        $n = 2;
+        while (isset($slugs[$slug])) {
+            $slug = $base . '-' . ($n++);
+        }
+        $slugs[$slug] = true;
+
+        $dealerName = trim((string) $m['dealer']);
+        $sellerId = $dealerName !== '' && isset($dealerIds[$dealerName]) ? $dealerIds[$dealerName] : null;
+
         $ins->execute([
             ':id'         => (int) $id,
             ':ord'        => $i,
@@ -81,7 +199,30 @@ try {
             ':isEF'       => $m['isEF'],
             ':isFeatured' => $m['isFeatured'],
             ':isPremium'  => $m['isPremium'],
+            ':slug'       => $slug,
+            ':status'     => 'published',
+            ':seller_id'  => $sellerId,
+            ':mileage'    => $specNum($s['Mileage'] ?? null),
+            ':horsepower' => $specNum($s['Horsepower'] ?? null),
+            ':hours'      => $specNum($s['Hours'] ?? null),
+            ':engine'     => (string) ($s['Engine'] ?? ''),
+            ':transmission' => (string) ($s['Transmission'] ?? ''),
+            ':fuel_type'  => (string) ($s['Fuel Type'] ?? ''),
+            ':drive'      => (string) ($s['Drive'] ?? ''),
+            ':axle'       => (string) ($s['Axle'] ?? ''),
+            ':weight_rating' => (string) ($s['Weight Rating'] ?? ''),
         ]);
+
+        $imgs = $l['images'] ?? [];
+        if (is_array($imgs) && $imgs) {
+            $iSt = $db->prepare('INSERT INTO listing_images (listing_id, url, source, position, is_main) VALUES (?, ?, ?, ?, ?)');
+            foreach (array_values($imgs) as $n2 => $url) {
+                if (!is_string($url) || $url === '') {
+                    continue;
+                }
+                $iSt->execute([(int) $id, $url, 'remote', $n2, $n2 === 0 ? 1 : 0]);
+            }
+        }
     }
 
     $metaIns = $db->prepare('INSERT INTO site_meta (meta_key, meta_value) VALUES (?, ?)');

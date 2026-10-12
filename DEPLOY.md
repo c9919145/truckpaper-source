@@ -70,6 +70,15 @@ Required:
   the session and the customer auth cookie.
 - `TP_IMAGE_BASE` — origin that serves listing photos. See step 4. Leave empty
   to serve them from the web service itself.
+- `TP_API_BASE` — Base URL of the JSON API. Leave empty in the normal
+  single-origin deploy: `js/api.js` derives `<TP_BASE>/api` on its own. Set it
+  only when the front end and the API live on different hosts.
+
+The front end talks to the API through `js/api.js`: it probes `/api/health`,
+and when the backend answers it swaps in `/api/catalog` (the full published
+dataset in the same shape as the bundled `js/data.js`). If the API is absent —
+the static GitHub Pages build, or an outage — it falls back to the committed
+`js/data.js` snapshot, so the site keeps working either way.
 
 Nothing is hardcoded in the image; `admin/inc/config.php` reads all of it.
 
@@ -255,9 +264,11 @@ The base path is the sub-path Pages serves from (`/<repo>/`). The build:
 
 Working: browse, search, filters, sort, detail pages, gallery, deep links,
 back/forward, PWA manifest and service worker.
-Not working: login, register, watch list, admin and the contact forms, which
-post to `/api/*` and have no server behind it. Their error messages are the
-generic ones.
+Not working: login, register, watch list, the Dealer Portal (apply, listings,
+inquiries), admin and the contact forms, which post to `/api/*` and have no
+server behind it. The portal detects the missing backend and shows a short
+"service isn't connected" note; the other flows surface the generic error
+messages.
 
 Check it before publishing. A plain static server is not enough: it answers
 unknown paths with its own error page, so the deep-link fallback never runs and

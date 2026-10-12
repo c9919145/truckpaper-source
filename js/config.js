@@ -21,6 +21,15 @@ window.TP_IMAGE_BASE = "";
  * URLs and to strip the path when parsing the current location.
  *
  * Leave it empty unless the site really is under a sub-path — every URL in the
- * app is built from it.
+ * app is built from it. Set TP_BASE to change it.
  */
 window.TP_BASE = "";
+
+/*
+ * window.TP_CONFIG.apiBase points js/api.js at the JSON API. Left empty the
+ * adapter uses the same origin and derives "<TP_BASE>/api", which is correct
+ * for Apache, Docker and Render. The static GitHub Pages bundle has no backend,
+ * so the probe fails, js/api.js reports itself unavailable, and the bundled
+ * js/data.js snapshot is used unchanged.
+ */
+window.TP_CONFIG = { apiBase: "" };

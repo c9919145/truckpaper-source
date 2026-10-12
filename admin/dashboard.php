@@ -27,6 +27,10 @@ $qEF         = (int) $db->query('SELECT COUNT(*) FROM listings WHERE isEF = 1')-
 $qFeatured   = (int) $db->query('SELECT COUNT(*) FROM listings WHERE isFeatured = 1')->fetchColumn();
 $qPremium    = (int) $db->query('SELECT COUNT(*) FROM listings WHERE isPremium = 1')->fetchColumn();
 $qWithPrice  = (int) $db->query('SELECT COUNT(*) FROM listings WHERE price IS NOT NULL AND price > 0')->fetchColumn();
+$qPending    = (int) $db->query("SELECT COUNT(*) FROM listings WHERE status = 'pending'")->fetchColumn();
+$qPublished  = (int) $db->query("SELECT COUNT(*) FROM listings WHERE status = 'published'")->fetchColumn();
+$qReports    = (int) $db->query("SELECT COUNT(*) FROM reports WHERE status = 'new'")->fetchColumn();
+$qDealers    = (int) $db->query('SELECT COUNT(*) FROM dealers')->fetchColumn();
 
 $cats = $db->query(
     'SELECT category, COUNT(*) c FROM listings GROUP BY category ORDER BY c DESC, category LIMIT 12'
@@ -47,8 +51,29 @@ admin_header('Dashboard', 'dashboard');
 
 <div class="grid">
     <div class="stat"><div class="n"><?= number_format($total) ?></div><div class="l">Total listings</div></div>
-    <div class="stat"><div class="n"><?= number_format($qAT) ?></div><div class="l">Auction (isAT)</div></div>
+    <div class="stat"><div class="n"><?= number_format($qPublished) ?></div><div class="l">Published</div></div>
+    <div class="stat"><div class="n"><?= number_format($qPending) ?></div><div class="l">Pending review</div></div>
     <div class="stat"><div class="n"><?= number_format($qWithPrice) ?></div><div class="l">With asking price</div></div>
+    <div class="stat"><div class="n"><?= number_format($qDealers) ?></div><div class="l">Dealers</div></div>
+    <div class="stat"><div class="n"><?= number_format($qReports) ?></div><div class="l">Open reports</div></div>
+</div>
+
+<?php if ($qPending > 0 || $qReports > 0): ?>
+<div class="card">
+    <h2>Needs attention</h2>
+    <p>
+        <?php if ($qPending > 0): ?>
+        <a class="btn small primary" href="listings.php?status=pending">Review <?= number_format($qPending) ?> pending listing<?= $qPending === 1 ? '' : 's' ?></a>
+        <?php endif; ?>
+        <?php if ($qReports > 0): ?>
+        <a class="btn small danger" href="reports.php"><?= number_format($qReports) ?> open report<?= $qReports === 1 ? '' : 's' ?></a>
+        <?php endif; ?>
+    </p>
+</div>
+<?php endif; ?>
+
+<div class="grid">
+    <div class="stat"><div class="n"><?= number_format($qAT) ?></div><div class="l">Auction (isAT)</div></div>
     <div class="stat"><div class="n"><?= number_format($qEF) ?></div><div class="l">Matching engine (isEF)</div></div>
     <div class="stat"><div class="n"><?= number_format($qFeatured) ?></div><div class="l">Featured</div></div>
     <div class="stat"><div class="n"><?= number_format($qPremium) ?></div><div class="l">Premium</div></div>

@@ -96,6 +96,28 @@ function flash_take(): ?array
     return $f;
 }
 
+/** Record an administrator action in audit_log (non-fatal on failure). */
+function admin_audit(PDO $db, string $action, string $targetType = '', string $targetId = '', mixed $detail = null): void
+{
+    try {
+        $admin = current_admin();
+        $st = $db->prepare(
+            'INSERT INTO audit_log (actor_type, actor_id, action, target_type, target_id, detail)
+             VALUES (?, ?, ?, ?, ?, ?)'
+        );
+        $st->execute([
+            'admin',
+            is_array($admin) ? (int) ($admin['id'] ?? 0) : null,
+            $action,
+            $targetType,
+            $targetId,
+            $detail === null ? null : mb_substr(json_encode($detail, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 0, 6000),
+        ]);
+    } catch (Throwable $e) {
+        /* auditing must never block the action itself */
+    }
+}
+
 function listing_mirrors(array $l): array
 {
     $bool = static fn ($v) => $v === null ? null : (($v ? 1 : 0));
@@ -184,6 +206,9 @@ function admin_header(string $title, string $active = ''): void
     $nav     = [
         'dashboard' => ['Dashboard', 'dashboard.php'],
         'listings'  => ['Listings', 'listings.php'],
+        'dealers'   => ['Dealers', 'dealers.php'],
+        'reports'   => ['Reports', 'reports.php'],
+        'audit'     => ['Audit', 'audit.php'],
         'new'       => ['+ New Listing', 'edit.php'],
     ];
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
@@ -268,6 +293,18 @@ table.list a:hover{text-decoration:underline}
 .btn.red{background:#dc2626}
 .btn.ghost{background:#fff;color:#111827;border:1px solid #d1d5db}
 .btn.danger{background:#fff;color:#dc2626;border:1px solid #fca5a5}
+.btn.primary{background:#1d4ed8}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px}
+.tab{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border:1px solid #d1d5db;border-radius:999px;background:#fff;color:#374151;text-decoration:none;font-size:13px}
+.tab.on{background:#111827;border-color:#111827;color:#fff}
+.tab .pill{background:#e5e7eb;color:#374151;border-radius:999px;padding:0 7px;font-size:11px;font-weight:600}
+.tab.on .pill{background:#374151;color:#fff}
+.status{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.3px}
+.status-published{background:#dcfce7;color:#14532d}
+.status-pending{background:#fef3c7;color:#92400e}
+.status-rejected{background:#fee2e2;color:#7f1d1d}
+.status-draft{background:#e5e7eb;color:#374151}
+.status-deleted{background:#f3f4f6;color:#9ca3af}
 .flash{border-radius:8px;padding:11px 14px;margin:14px 0;font-weight:500}
 .flash.ok{background:#dcfce7;color:#14532d;border:1px solid #86efac}
 .flash.err{background:#fee2e2;color:#7f1d1d;border:1px solid #fca5a5}
