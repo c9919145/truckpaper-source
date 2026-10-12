@@ -257,6 +257,23 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
     return `${r.path} -> ${r.cards} cards after reload, h1="${r.h1}"`;
   });
 
+  await step('every static page renders its own title', async () => {
+    const views = ['sell', 'financing', 'advertising', 'watch-list', 'values', 'shipping',
+      'market-reports', 'hosted-websites', 'want-to-buy', 'email-signup', 'brands', 'legal',
+      'returns', 'subscriptions', 'alerts', 'dealer-portal', 'sitemap'];
+    const bad = [];
+    for (const v of views) {
+      await send('Page.navigate', { url: BASE + '/' + v });
+      try { await ready(); } catch { bad.push(v + '(not-ready)'); continue; }
+      const r = await ev(`({t:document.querySelector('h1')?.textContent.trim(), len:(document.querySelector('#listings')?.textContent||'').trim().length})`);
+      if (!r || !r.t || r.t === 'Sleeper Trucks For Sale' || (r.len || 0) < 100) bad.push(`${v}(h1="${r?.t}")`);
+      if (errsNow().length) bad.push(v + '(console)');
+      await wait(150);
+    }
+    if (bad.length) throw new Error('bad static pages: ' + bad.join(', '));
+    noErrs(); return `${views.length} static pages render`;
+  });
+
   await step('detail deep link survives a hard reload', async () => {
     await go('/listing/270000001');
     await send('Page.reload', { ignoreCache: true }); await ready(); await wait(500);
