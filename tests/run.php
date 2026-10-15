@@ -20,6 +20,8 @@ declare(strict_types=1);
  *   customer register/login, profile, favorites
  *   seller   create listing, upload image, inquiries visibility
  *   admin    login, stats, moderation (approve → public), reports, audit, logs
+ *   generator generate_listings.php --dry-run: deterministic, catalog-bound,
+ *             and mints the slug/status columns the schema requires
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -706,6 +708,95 @@ if ($filter === '' || str_contains('admin', $filter)) {
         check('UI moderation wrote an audit event', in_array('listing.approve', $events, true), implode(',', $events));
     }
     $a->close();
+}
+
+/* ---------------------------------------------------------------- */
+/* generator                                                         */
+/* ---------------------------------------------------------------- */
+
+if ($filter === '' || str_contains('generator', $filter)) {
+    section('generator');
+
+    /* The generator reads its image pool from assets/img/ and, in --dry-run,
+     * writes nothing at all (no DB rows, no files): it is safe to run against
+     * this throwaway database. There is no pool on a machine that has not
+     * scraped the 1.9 GB of photos, so skip rather than fail there. */
+    $hasPool = false;
+    foreach ((array) glob(TP_PROJECT_DIR . '/assets/img/*') as $p) {
+        if (is_dir($p) && (int) basename($p) < 270000001 && count((array) glob($p . '/*.jpg')) >= 4) {
+            $hasPool = true;
+            break;
+        }
+    }
+
+    if (!$hasPool) {
+        skip('listing generator (no assets/img pool on this machine)');
+    } else {
+        /* The generator intersects site_meta 'categories' with its own catalog,
+         * so seed a few it knows. */
+        $seeded = ['Sleeper Trucks', 'Vans', 'Dump Semi-Trailers'];
+        $meta = array_map(static fn (string $n): array => ['name' => $n, 'slug' => tp_slugify($n)], $seeded);
+        $tdb->prepare('INSERT INTO site_meta (meta_key, meta_value) VALUES (?,?)')
+            ->execute(['categories', json_encode($meta)]);
+
+        $run = static function (array $args) use ($env): array {
+            $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+            $proc = proc_open(
+                array_merge([PHP_BINARY, TP_PROJECT_DIR . '/scripts/generate_listings.php'], $args),
+                $desc, $pipes, TP_PROJECT_DIR, $env
+            );
+            if (!is_resource($proc)) {
+                return [99, ''];
+            }
+            fclose($pipes[0]);
+            $out = (string) stream_get_contents($pipes[1]);
+            $err = (string) stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            return [proc_close($proc), $out . $err];
+        };
+
+        /* --dry-run output pads the id (%9d) then the category (%-46s), so the
+         * fields sit at fixed columns and parse without splitting on titles. */
+        $rowsOf = static function (string $out): array {
+            $rows = [];
+            foreach (explode("\n", $out) as $line) {
+                if (preg_match('/^  \d{9} /', $line)) {
+                    $rows[] = ['id' => (int) substr($line, 2, 9), 'category' => trim(substr($line, 12, 46))];
+                }
+            }
+            return $rows;
+        };
+
+        [$code1, $out1] = $run(['6', '--dry-run', '--seed=424242']);
+        check('generator dry-run exits 0', $code1 === 0, 'exit=' . $code1);
+        check('generator reports the requested count + categories',
+            (bool) preg_match('/Generated 6 listings across 3 categories \(seed 424242\)/', $out1));
+
+        $rows = $rowsOf($out1);
+        check('dry-run lists exactly 6 rows', count($rows) === 6, 'parsed ' . count($rows));
+        check('ids are allocated from the reserved GEN_ID_BASE range',
+            array_column($rows, 'id') === [270000001, 270000002, 270000003, 270000004, 270000005, 270000006],
+            implode(',', array_column($rows, 'id')));
+        check('every row lands in a site_meta category',
+            array_diff(array_column($rows, 'category'), $seeded) === [],
+            implode('|', array_column($rows, 'category')));
+
+        [$code2, $out2] = $run(['6', '--dry-run', '--seed=424242']);
+        check('generation is deterministic for a fixed seed', $code1 === $code2 && $out1 === $out2);
+
+        [, $out3] = $run(['6', '--dry-run', '--seed=999']);
+        check('a different seed produces different inventory', $out1 !== $out3);
+
+        /* Regression guard for the schema-drift bug: the listings table gained
+         * a NOT NULL UNIQUE slug (migration 002), and the INSERT must mint it —
+         * and require the migration helpers that provide tp_slugify(). */
+        $src = (string) file_get_contents(TP_PROJECT_DIR . '/scripts/generate_listings.php');
+        check('generator INSERT mints slug + status columns',
+            (bool) preg_match('/INSERT INTO listings\s*\(\s*id,\s*slug,\s*status,/s', $src));
+        check('generator loads the migration helpers',
+            str_contains($src, 'inc/migrations.php'));
+    }
 }
 
 /* ---------------------------------------------------------------- */

@@ -25,6 +25,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../admin/inc/bootstrap.php';
+require_once __DIR__ . '/../admin/inc/migrations.php';
 
 /* ------------------------------------------------------------------ */
 /* args                                                                */
@@ -1017,22 +1018,49 @@ echo "Cloned image folders: $cloned\n";
 
 $ins = $db->prepare(
     'INSERT INTO listings
-        (id, ord, data, title, category, manufacturer, model, year, price,
+        (id, slug, status, ord, data, title, category, manufacturer, model, year, price,
          condition_name, state_name, location, dealer, vin, updated,
          isAT, isEF, isFeatured, isPremium)
      VALUES
-        (:id, :ord, :data, :title, :category, :manufacturer, :model, :year, :price,
+        (:id, :slug, :status, :ord, :data, :title, :category, :manufacturer, :model, :year, :price,
          :cond, :state, :location, :dealer, :vin, :updated,
          :isAT, :isEF, :isFeatured, :isPremium)'
 );
+
+/* `slug` is NOT NULL UNIQUE since migration 002, but this generator predates
+ * that column (seed.php mints slugs; this script did not), so every row
+ * defaulted to '' and the second insert collided on idx_slug. Mint one slug
+ * per row here too, staying clear of every slug already in the table - a title
+ * like "2020 FREIGHTLINER CASCADIA 125" repeats across dozens of rows. */
+$takenSlugs = [];
+foreach ($db->query("SELECT slug FROM listings WHERE slug <> ''") as $s) {
+    $takenSlugs[$s['slug']] = true;
+}
 
 $db->beginTransaction();
 try {
     $ord = (int) $db->query('SELECT COALESCE(MAX(ord), -1) FROM listings')->fetchColumn() + 1;
     foreach ($rows as $r) {
         $m = listing_mirrors($r);
+
+        /* Mirrors migrations.php 002_listing_search_columns: slug the title,
+         * fall back to make/model/year when the title reduces to the "listing"
+         * placeholder, then suffix -2, -3, ... until the slug is free. */
+        $base = tp_slugify($m['title']);
+        if ($base === 'listing') {
+            $base = tp_slugify($m['manufacturer'] . '-' . $m['model'] . '-' . $m['year']);
+        }
+        $slug = $base;
+        $suffix = 2;
+        while (isset($takenSlugs[$slug])) {
+            $slug = $base . '-' . ($suffix++);
+        }
+        $takenSlugs[$slug] = true;
+
         $ins->execute([
             ':id'         => $r['id'],
+            ':slug'       => $slug,
+            ':status'     => 'published',
             ':ord'        => $ord++,
             ':data'       => json_encode($r, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             ':title'      => $m['title'],
