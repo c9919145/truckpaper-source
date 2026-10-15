@@ -357,10 +357,10 @@ function cdpTargets(port) {
       };
     })()`);
 
-    if (links.total !== 1029) {
-      fail('served dataset holds all listings', `expected 1029, got ${links.total}`);
+    if (links.total !== 3029) {
+      fail('served dataset holds all listings', `expected 3029, got ${links.total}`);
     } else {
-      pass('served dataset holds all listings', '1029');
+      pass('served dataset holds all listings', '3029');
     }
 
     if (links.badCount === 0) {

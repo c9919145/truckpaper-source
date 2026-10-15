@@ -10,7 +10,7 @@ Four tables carry state, and they migrate by different routes:
 
 | Table             | Contents                    | How it gets to production                              |
 | ----------------- | --------------------------- | ------------------------------------------------------ |
-| `listings`        | 1,029 listings              | `admin/inc/schema.sql`, then `admin/inc/seed.php`     |
+| `listings`        | 3,029 listings              | `admin/inc/schema.sql`, then `admin/inc/seed.php`     |
 | `site_meta`      | Site-wide settings          | `admin/inc/seed.php`                                   |
 | `users`          | 31 customer accounts        | `scripts/export_accounts.php` → `admin/inc/import_accounts.php` |
 | `admin_users`    | 1 admin account             | same as above                                           |
@@ -204,7 +204,7 @@ Seller links are guarded twice: the data is cleaned at the source by
 a reserved TLD even if stale data reaches the browser. The seven house names
 without a public site (Big Iron, KSC Leasing Co, Copart-style lot, IAA Auctions,
 Elite Equipment LLC, Mount Truck Sales, Truck and Van Outlet) print as plain
-text on their 46 listings; phone and email are correct on all 1,029.
+text on their 343 listings; phone and email are correct on all 3,029.
 
 ## Doing it all in one command
 
