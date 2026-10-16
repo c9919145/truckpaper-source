@@ -19,6 +19,12 @@ declare(strict_types=1);
 /* Reserved id range for generated listings. Real ids top out well below it. */
 const GEN_ID_BASE = 270000001;
 
+/* Shared contact details stamped on every generated listing. These used to be
+ * derived per dealer from $DEALER_CONTACT; the generated inventory is now
+ * published under one contact, so the value is defined once here. */
+const GEN_CONTACT_PHONE = '+1 913-489-7118';
+const GEN_CONTACT_EMAIL = 'c9919145@gmail.com';
+
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
     exit('CLI only.');
@@ -608,9 +614,11 @@ foreach ($catNames as $ci => $catName) {
 
     for ($n = 0; $n < $howMany; $n++) {
         $dealer = pick($DEALERS);
-        [$area, $exchange, $domain, $mailLocal] = $DEALER_CONTACT[$dealer];
-        $phone   = '+1 ' . $area . '-' . $exchange . '-' . str_pad((string) between(0, 9999), 4, '0', STR_PAD_LEFT);
-        $email   = $mailLocal . '@' . $domain;
+        /* Only the dealer domain still comes from the per-dealer table; phone
+         * and email are the shared contact pinned above. */
+        $domain  = $DEALER_CONTACT[$dealer][2];
+        $phone   = GEN_CONTACT_PHONE;
+        $email   = GEN_CONTACT_EMAIL;
         $website = 'https://www.' . $domain;
 
         /* `.example` is reserved by RFC 2606 and can never resolve, so a seller
@@ -618,10 +626,10 @@ foreach ($catNames as $ci => $catName) {
          * (Copart-style lot, Big Iron, KSC Leasing Co, ...) have no public site
          * of their own; emitting an empty website makes the UI print the dealer
          * as plain text, which is honest. Guessing a plausible real domain
-         * would send buyers to a company that has never heard of the lot. */
+         * would send buyers to a company that has never heard of the lot.
+         * The pinned email is a working inbox and is kept on these rows too. */
         if (str_ends_with($domain, '.example')) {
             $website = '';
-            $email   = '';   /* likewise a @*.example mailbox cannot receive mail */
         }
 
         $make   = pick(array_keys($catSpec['makes']));
