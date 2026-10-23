@@ -37,6 +37,9 @@ REPO = Path(__file__).resolve().parent.parent
 
 # Files and directories copied verbatim (aside from the rewrites below).
 STATIC_FILES = ["sw.js", "manifest.webmanifest"]
+# Include CNAME if present at repo root so GitHub Pages custom domain is published.
+if (REPO / "CNAME").exists():
+    STATIC_FILES.append("CNAME")
 STATIC_DIRS = ["css"]
 # assets/ minus assets/img, which is rebuilt image by image.
 ASSET_EXCLUDE = {"img"}
@@ -125,6 +128,10 @@ def copy_static(out, base):
             text = rewrite_quoted_paths(text, base)
         elif name == "sw.js":
             text = rewrite_quoted_paths(text, base)
+        elif name == "CNAME":
+            # Write CNAME as-is with no path rewriting
+            (out / name).write_text(text.strip() + "\n", encoding="utf-8")
+            continue
         (out / name).write_text(text, encoding="utf-8")
 
     for d in STATIC_DIRS:
