@@ -11,6 +11,11 @@ the deployment work.
     scripts/pages_preview.py /path/to/build /truckpaper 8044
     node scripts/smoke.js http://localhost:8044/truckpaper
 
+Pass an empty base for a custom domain served from the root:
+
+    scripts/pages_preview.py /path/to/build "" 8044
+    node scripts/smoke.js http://localhost:8044
+
 The directory given must contain index.html, 404.html and the assets — that is,
 the output of scripts/build_pages.py with the base path as its sub-directory
 name, or a checkout of the published repository.
@@ -29,6 +34,12 @@ class PagesHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        # A custom domain serves the same bundle from the domain root, so there
+        # is no sub-path to strip: leave normal file handling to the base class
+        # and let send_error() supply 404.html for unknown paths.
+        if self.base == "/":
+            super().do_GET()
+            return
         if path in (self.base, self.base + "/"):
             self.path = "/index.html"
         elif path.startswith(self.base + "/"):

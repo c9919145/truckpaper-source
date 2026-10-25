@@ -55,7 +55,14 @@ def read(path):
 
 
 def rewrite_root_absolute(text, base, label):
-    """href="/x" -> href="/truckpaper/x".  Protocol-relative href="//x" spared."""
+    """href="/x" -> href="/truckpaper/x".  Protocol-relative href="//x" spared.
+
+    At a domain root (base == "") root-absolute hrefs are already correct and
+    must be left alone; prefixing them would turn "/x" into "//x".
+    """
+    if not base:
+        return text, 0
+
     pattern = re.compile(r'href="/(?!/)')
 
     def sub(m):
@@ -68,7 +75,9 @@ def rewrite_root_absolute(text, base, label):
 
 
 def rewrite_quoted_paths(text, base):
-    """Prefix every quoted root-absolute path: "'/x'" -> "'/truckpaper/x'."""
+    """Prefix every quoted root-absolute path: "'/x'" -> "'/truckpaper/x'"."""
+    if not base:
+        return text
     return re.sub(r'(?<=["\'])/(?!/)', base + "/", text)
 
 
@@ -221,7 +230,7 @@ def main():
                     help="build the shell only; no listing photography")
     args = ap.parse_args()
 
-    base = "/" + args.base.strip("/")
+    base = "/" + args.base.strip("/") if args.base.strip("/") else ""
     out = Path(args.out).resolve()
     if out.exists() and any(out.iterdir()):
         die(f"output directory {out} already exists; refusing to overwrite")

@@ -283,6 +283,41 @@ node scripts/interaction-tests.js http://localhost:8044/truckpaper
 
 Both take a base URL, so the same suites cover the root deployment and this one.
 
+### Custom domain (truckpaper.global)
+
+The production Pages site is published from the root of `main` in
+`c9919145/truckpaper` and served at `https://truckpaper.global/`. A custom
+domain is a **root** deployment, so build with an empty base:
+
+```bash
+scripts/build_pages.py --base "" --out ../truckpaper-pages
+```
+
+The empty base leaves `<base href="/">` alone, keeps every root-absolute `href`
+as-is, and writes empty `TP_BASE` / `TP_IMAGE_BASE` into `js/config.js`. Do not
+publish a `/truckpaper` build to the custom domain: every link would resolve
+under `https://truckpaper.global/truckpaper/` and 404.
+
+`CNAME` at the repository root contains `truckpaper.global` and the build copies
+it to the output root; that is what binds the custom domain to the published
+site. GitHub Pages must also be set to the domain in Settings → Pages, and the
+DNS zone must exist before GitHub can verify it.
+
+DNS for the apex (IONOS; MX/TXT/email records untouched):
+
+| Type | Host | Value           |
+| ---- | ---- | --------------- |
+| A    | @    | 185.199.108.153 |
+| A    | @    | 185.199.109.153 |
+| A    | @    | 185.199.110.153 |
+| A    | @    | 185.199.111.153 |
+| CNAME| www  | c9919145.github.io. |
+
+Enable Enforce HTTPS only after GitHub has verified the domain and issued the
+certificate. This is a static build: the API is absent and the bundled
+`js/data.js` is used, so auth, admin and the seller portal still need the PHP
+deployment described above, with CORS allowing `https://truckpaper.global`.
+
 ## Operational notes
 
 - **Do not** delete the local database to "clean up" — it is the only place the
