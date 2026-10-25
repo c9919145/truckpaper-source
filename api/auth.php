@@ -22,6 +22,10 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__) . '/admin/inc/config.php';
+require_once __DIR__ . '/cors.php';
+
+/* Split deployment: headers and preflight for an allowlisted front end. */
+tp_cors();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -35,7 +39,8 @@ const TOKEN_TTL_SECS = 1800;     /* 30 minutes */
 session_name(CUST_SESSION);
 session_set_cookie_params([
     'httponly' => true,
-    'samesite' => 'Lax',
+    'samesite' => TP_COOKIE_SAMESITE,
+    'secure'   => TP_COOKIE_SECURE,
     'path'     => '/',
 ]);
 session_start();
@@ -84,18 +89,7 @@ function read_body(): array
 
 function origin_matches_host(): bool
 {
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-    if ($origin === '') {
-        return true; /* non-browser client; no Origin means no cross-origin browser context */
-    }
-    $parts = parse_url($origin);
-    $host  = $parts['host'] ?? null;
-    $port  = $parts['port'] ?? null;
-    if ($host === null) {
-        return false;
-    }
-    $originHost = strtolower($host . ($port ? ':' . $port : ''));
-    return $originHost === strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    return tp_origin_allowed();
 }
 
 function set_marker(bool $on): void
@@ -108,8 +102,8 @@ function set_marker(bool $on): void
      * over plain HTTP once the site is served over HTTPS. */
     $opts = [
         'path'     => '/',
-        'samesite' => 'Lax',
-        'secure'   => TP_SECURE_COOKIES,
+        'samesite' => TP_COOKIE_SAMESITE,
+        'secure'   => TP_COOKIE_SECURE,
         'httponly' => false,
     ];
     if ($on) {

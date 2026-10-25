@@ -21,6 +21,10 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/lib.php';
 
+/* Split deployment (GitHub Pages front end + API on another host): headers and
+ * preflight. No-op unless TP_CORS_ORIGINS lists the calling origin. */
+tp_cors();
+
 /* The API always answers with JSON — never a PHP HTML fatal. Uncaught
  * exceptions are logged to app_logs for the admin "logs" screen and reported
  * as an opaque 500 with a short reference, so no stack trace or path leaks. */

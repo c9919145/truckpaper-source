@@ -318,6 +318,45 @@ certificate. This is a static build: the API is absent and the bundled
 `js/data.js` is used, so auth, admin and the seller portal still need the PHP
 deployment described above, with CORS allowing `https://truckpaper.global`.
 
+### Putting the API behind the Pages front end
+
+GitHub Pages cannot run PHP, so the API is a second deployment of this same
+repository (steps 1–3 above), not a rewrite. Keep it on a hostname you control:
+
+- **`api.truckpaper.global`** — same registrable domain as the front end. This
+  is the simplest option: browsers treat it as same-site, so the default
+  `SameSite=Lax` session cookie keeps working. Add a DNS `CNAME` for `api`
+  pointing at the backend's hostname and configure that hostname as a custom
+  domain on the backend.
+- **A provider hostname** (e.g. `your-service.onrender.com`) — cross-site, so
+  set `TP_COOKIE_SAMESITE=None` (Secure is forced automatically).
+
+On the backend:
+
+```bash
+TP_SITE_URL=https://truckpaper.global
+TP_SECURE_COOKIES=1
+TP_CORS_ORIGINS=https://truckpaper.global,https://www.truckpaper.global
+# TP_COOKIE_SAMESITE=None   # only for a different registrable domain
+```
+
+`TP_CORS_ORIGINS` is an exact allowlist: preflight requests are answered for
+those origins, responses carry `Access-Control-Allow-Origin` plus
+`Access-Control-Allow-Credentials`, and the CSRF guard in `api/lib.php` accepts
+them. An empty value preserves the previous same-origin-only behaviour, and
+arbitrary origins are still rejected.
+
+Then rebuild the static bundle against the deployed API:
+
+```bash
+scripts/build_pages.py --base "" --api-base https://api.truckpaper.global/api \
+  --out ../truckpaper-pages
+```
+
+Do not set `--api-base` until `/api/health` answers on the public API origin.
+Until then the empty default makes `js/api.js` probe the same origin, fail
+gracefully, and serve the committed `js/data.js`; it never points at localhost.
+
 ## Operational notes
 
 - **Do not** delete the local database to "clean up" — it is the only place the

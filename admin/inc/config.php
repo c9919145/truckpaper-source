@@ -154,3 +154,18 @@ define('TP_SECURE_COOKIES', tp_env('TP_SECURE_COOKIES') === '1' || tp_is_https()
 
 /** Canonical site origin, used for absolute URLs and cookie scoping. */
 define('TP_SITE_URL', rtrim((string) tp_env('TP_SITE_URL', ''), '/'));
+
+/**
+ * SameSite policy for the customer session and marker cookie.
+ *
+ * Lax is correct whenever the front end and API share a registrable domain
+ * (same origin, or an API subdomain such as api.truckpaper.global). A truly
+ * cross-site API — for example an onrender.com hostname — must opt in to
+ * "None", which browsers only accept together with the Secure flag.
+ */
+$tpSameSite = ucfirst(strtolower((string) tp_env('TP_COOKIE_SAMESITE', 'Lax')));
+if (!in_array($tpSameSite, ['Lax', 'Strict', 'None'], true)) {
+    $tpSameSite = 'Lax';
+}
+define('TP_COOKIE_SAMESITE', $tpSameSite);
+define('TP_COOKIE_SECURE', TP_SECURE_COOKIES || TP_COOKIE_SAMESITE === 'None');

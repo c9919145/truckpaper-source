@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../admin/inc/config.php';
 require_once __DIR__ . '/../admin/inc/migrations.php'; /* tp_slugify, tp_slug_taken */
+require_once __DIR__ . '/cors.php'; /* split-deployment CORS allowlist */
 
 const CUST_SESSION = 'TPCUST';
 
@@ -99,20 +100,10 @@ function tp_error(int $status, string $message, array $extra = []): never
 /** Reject cross-origin requests (other than harmless GET/HEAD reads). */
 function tp_assert_same_origin(): void
 {
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-    if ($origin === '') {
-        return; /* same-origin fetch() sends no Origin for GET; mutation via form POST sends Referer */
+    if (tp_origin_allowed()) {
+        return;
     }
-    $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
-    $parts = parse_url($origin);
-    $originHost = $parts['host'] ?? '';
-    if ($parts['scheme'] !== 'https' && TP_SECURE_COOKIES) {
-        /* In production (secure cookies) a plain-http Origin never matches. */
-    }
-    $originPort = isset($parts['port']) ? ':' . $parts['port'] : '';
-    if ($originHost === '' || ltrim($originHost . $originPort, '.') !== ltrim($host ?? '', '.')) {
-        tp_error(403, 'Cross-origin request rejected');
-    }
+    tp_error(403, 'Cross-origin request rejected');
 }
 
 /** Parse the request body as JSON, form-encoded, or multipart => assoc array. */
@@ -291,9 +282,9 @@ function tp_sess_start_cust(): void
     session_name(CUST_SESSION);
     session_set_cookie_params([
         'httponly' => true,
-        'samesite' => 'Lax',
+        'samesite' => TP_COOKIE_SAMESITE,
         'path'     => '/',
-        'secure'   => TP_SECURE_COOKIES,
+        'secure'   => TP_COOKIE_SECURE,
     ]);
     session_start();
 }
