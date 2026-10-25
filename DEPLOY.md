@@ -313,6 +313,17 @@ DNS for the apex (IONOS; MX/TXT/email records untouched):
 | A    | @    | 185.199.111.153 |
 | CNAME| www  | c9919145.github.io. |
 
+The site cannot be served from both addresses with one bundle. Pages serves a
+project site from `/<repo>/`, so it needs `--base /truckpaper` and no `CNAME`;
+a custom domain serves the same repository from `/`, so it needs `--base ""` and
+a `CNAME`. Mixing them up gives 404s for every stylesheet, script and photo.
+
+Until the DNS zone exists, publish the project-site build (the `CNAME` file
+absent) so `https://c9919145.github.io/truckpaper/` keeps working. When the A
+records below resolve, switch in a single commit — root build plus `CNAME` —
+then set the custom domain in Settings → Pages. Doing it in that order keeps the
+custom domain from being served the sub-path bundle while DNS is still missing.
+
 Enable Enforce HTTPS only after GitHub has verified the domain and issued the
 certificate. This is a static build: the API is absent and the bundled
 `js/data.js` is used, so auth, admin and the seller portal still need the PHP
