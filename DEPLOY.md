@@ -263,7 +263,7 @@ The base path is the sub-path Pages serves from (`/<repo>/`). The build:
   answer **404** while rendering correctly — expected, not a fault.
 - resizes listing photography to 800px / WebP q58 (JPEG q70 for any `.jpg` left
   in the tree). The 3.5 GB of originals is above the 1 GB Pages limit; the result
-  is about 790 MB.
+  is about 690 MB.
 - skips `admin/`, `api/`, `scripts/`, `deploy/` and `reference/` entirely, so
   no PHP source and no working documents are published.
 

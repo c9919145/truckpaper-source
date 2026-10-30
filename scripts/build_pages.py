@@ -325,8 +325,8 @@ def main():
 
     n_images = 0
     if not args.skip_images:
-        print(f"resizing listing photos to {args.longest}px / q{args.quality} ...",
-              flush=True)
+        print(f"resizing listing photos to {args.longest}px "
+              f"(JPEG q{args.quality}, WebP q{args.webp_quality}) ...", flush=True)
         n_images, n_resized, n_copied = build_images(
             out, args.longest, args.quality, args.webp_quality, args.workers)
         print(f"  resized {n_resized}/{n_images}"

@@ -60,6 +60,7 @@ DATA = ROOT / "data" / "tp_data.json"
 # that happens to contain ".jpg" must not be touched, and remote Sandhills URLs
 # use .axd endpoints with no extension at all.
 PATH_RE = re.compile(r"(assets/img/[A-Za-z0-9._/-]+?)\.jpg")
+REF_RE = re.compile(r"assets/img/[A-Za-z0-9._/-]+?\.(?:webp|jpg|svg)")
 
 
 def is_jpeg(path: Path) -> bool:
@@ -82,7 +83,7 @@ def convert_one(args: tuple[Path, int, int, bool]) -> tuple[str, int, int]:
     src, quality, method, force = args
     dest = src.with_suffix(".webp")
     before = src.stat().st_size
-    if dest.exists() and not force:
+    if dest.exists() and dest.stat().st_size and not force:
         return "skip", before, dest.stat().st_size
     if shutil.which("cwebp") is None:
         raise SystemExit("cwebp not found: brew install webp")
@@ -115,15 +116,25 @@ def rewrite_data(dry_run: bool) -> tuple[int, int]:
 
 
 def verify() -> int:
+    """Check the finished pool: every JPEG has a non-empty WebP twin, no WebP
+    is empty, and every path stored in tp_data.json exists on disk."""
     files = jpegs()
-    missing = [p for p in files if not p.with_suffix(".webp").exists()]
-    extra = [p for p in IMG_ROOT.rglob("*.webp") if not p.with_suffix(".jpg").exists()]
-    print(f"jpeg: {len(files)}  webp: {len(list(IMG_ROOT.rglob('*.webp')))}"
+    missing = [p for p in files
+               if not p.with_suffix(".webp").exists()
+               or p.with_suffix(".webp").stat().st_size == 0]
+    webps = list(IMG_ROOT.rglob("*.webp"))
+    empty = [p for p in webps if p.stat().st_size == 0]
+    on_disk = {p.relative_to(ROOT).as_posix() for p in IMG_ROOT.rglob("*") if p.is_file()}
+    refs = set(REF_RE.findall(DATA.read_text(encoding="utf-8")))
+    absent = sorted(refs - on_disk)
+    unused = sorted({p.relative_to(ROOT).as_posix() for p in webps} - refs)
+    print(f"jpeg left: {len(files)}  webp: {len(webps)}  empty webp: {len(empty)}"
           f"  svg placeholders kept as .jpg: {len(placeholders())}")
-    print(f"missing webp: {len(missing)}  orphan webp: {len(extra)}")
-    for p in (missing + extra)[:10]:
-        print("  ", p.relative_to(ROOT))
-    return 1 if missing or extra else 0
+    print(f"jpeg without webp: {len(missing)}  empty: {len(empty)}"
+          f"  referenced but missing: {len(absent)}  webp not referenced: {len(unused)}")
+    for p in (missing + empty + absent + unused)[:10]:
+        print("  ", p if isinstance(p, str) else p.relative_to(ROOT))
+    return 1 if missing or empty or absent or unused else 0
 
 
 def main() -> int:
@@ -146,7 +157,9 @@ def main() -> int:
         return 1
 
     if args.dry_run:
-        todo = [p for p in files if args.force or not p.with_suffix(".webp").exists()]
+        todo = [p for p in files
+            if args.force or not p.with_suffix(".webp").exists()
+            or p.with_suffix(".webp").stat().st_size == 0]
         before = sum(p.stat().st_size for p in todo)
         print(f"would convert {len(todo)} of {len(files)} files ({before / 1e9:.2f} GB)")
         hits, uniq = rewrite_data(dry_run=True)
