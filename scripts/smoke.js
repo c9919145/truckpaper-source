@@ -75,7 +75,9 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
     (e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error') || e.method === 'Runtime.exceptionThrown');
   const badReq = () => events.filter((e) => e.method === 'Network.loadingFailed'
     && !/favicon/.test(e.params.errorText || '')
-    && !/ERR_ABORTED/.test(e.params.errorText || ''));
+    && !/ERR_ABORTED/.test(e.params.errorText || '')
+    /* The OS changed networks mid-run; never a site fault. */
+    && !/ERR_NETWORK_CHANGED/.test(e.params.errorText || ''));
   const aborted = () => events.filter((e) => e.method === 'Network.loadingFailed' && /ERR_ABORTED/.test(e.params.errorText || ''));
   const noErrs = () => { const e = errsNow(); if (e.length) throw new Error('console error: ' + JSON.stringify(e[0].params).slice(0, 120)); const b = badReq(); if (b.length) throw new Error('request failed: ' + b[0].params.errorText); };
 
@@ -89,10 +91,24 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
   });
 
   await step('all card images resolve', async () => {
-    const r = await ev(`(()=>{const s=[...document.querySelectorAll('.listing-card-grid img')].map(i=>i.getAttribute('src')).filter(Boolean);return{total:s.length,broken:s.filter(x=>!window.__imgs||false).length,list:s.slice(0,3)}})()`);
-    const missing = await ev(`(async()=>{const s=[...document.querySelectorAll('.listing-card-grid img')].map(i=>i.getAttribute('src')).filter(Boolean);const bad=[];for(const u of s.slice(0,10)){const r=await fetch(u,{method:'HEAD'});if(!r.ok)bad.push(u+' '+r.status)}return bad})()`);
-    if (missing.length) throw new Error('broken images: ' + missing.join(', '));
-    return `${r.total} imgs referenced, first 10 all 200`;
+    /* Load the first ten through Image(), the way the page does. fetch() is
+     * the wrong tool here: 28 listings use originals on media.sandhills.com,
+     * and cross-origin HEAD requests fail CORS even though the photo renders. */
+    const r = await ev(`(async()=>{
+      const srcs=[...document.querySelectorAll('.listing-card-grid img')]
+        .map(i=>i.getAttribute('src')).filter(Boolean);
+      const load=u=>new Promise(res=>{
+        const i=new Image();
+        i.onload=()=>res({u,ok:true});
+        i.onerror=()=>res({u,ok:false});
+        i.src=u;
+      });
+      const tried=await Promise.all(srcs.slice(0,10).map(load));
+      return {total:srcs.length, remote:srcs.filter(u=>/^https?:/i.test(u)).length,
+              bad:tried.filter(x=>!x.ok).map(x=>x.u)};
+    })()`);
+    if (r.bad.length) throw new Error('broken images: ' + r.bad.join(', '));
+    return `${r.total} imgs referenced (${r.remote} remote), first 10 all load`;
   });
 
   await step('search filters dataset', async () => {
