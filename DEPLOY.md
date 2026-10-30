@@ -32,9 +32,9 @@ background process:
 - A traditional LAMP host — point the document root at the project root and
   create a database, then follow steps 2–3.
 
-Listing photography is roughly 1.9 GB. On a small VPS put `assets/` on object
-storage or a volume rather than in the image, or the build will be slow and the
-image very large.
+Listing photography is roughly 3.5 GB (17,780 WebP files). On a small VPS put
+`assets/` on object storage or a volume rather than in the image, or the build
+will be slow and the image very large.
 
 ## 2. Copy the code and set the environment
 
@@ -126,15 +126,19 @@ Two guards protect `seed.php`, and both are worth knowing about:
 
 ## 4. Serve the listing photos from object storage
 
-The photographs are 2.03 GB across 5,840 files — far too much to bake into a web
+The photographs are 3.5 GB across 17,780 files — far too much to bake into a web
 image or push through a git deploy. They are served from Cloudflare R2 instead.
 
 This needs no data migration. The database stores site-relative paths such as
-`assets/img/220135651/1.jpg`, and `js/app.js` resolves them against
+`assets/img/220135651/1.webp`, and `js/app.js` resolves them against
 `window.TP_IMAGE_BASE`. So R2 object keys are byte-for-byte the stored paths,
 and switching between "same origin" and "R2" is one environment variable.
 Paths that are already absolute (168 references to upstream originals on
 `media.sandhills.com`) are left untouched.
+
+The pool is WebP (converted from the source JPEGs, which are kept outside the
+repository). `scripts/convert_images_webp.py` documents the migration, including
+the 17 SVG placeholders that now live under a `.svg` name.
 
 ```bash
 # One-time: pip3 install --user boto3
@@ -257,8 +261,9 @@ The base path is the sub-path Pages serves from (`/<repo>/`). The build:
 - emits `404.html` identical to `index.html`. Pages has no rewrite rules, so
   this is what gives `/listing/<id>` deep links the app shell. Those requests
   answer **404** while rendering correctly — expected, not a fault.
-- resizes listing photography to 900px / q70. The 1.9 GB of originals is above
-  the 1 GB Pages limit; the result is about 850 MB.
+- resizes listing photography to 800px / WebP q58 (JPEG q70 for any `.jpg` left
+  in the tree). The 3.5 GB of originals is above the 1 GB Pages limit; the result
+  is about 790 MB.
 - skips `admin/`, `api/`, `scripts/`, `deploy/` and `reference/` entirely, so
   no PHP source and no working documents are published.
 

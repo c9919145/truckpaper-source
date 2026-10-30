@@ -2,8 +2,8 @@
 # Generate js/config.js from the deployment environment.
 #
 # Listing photos are stored in the database as site-relative paths
-# ("assets/img/<id>/<n>.jpg"). Pointing the site at object storage therefore
-# means setting one variable, not rewriting ~5,800 paths.
+# ("assets/img/<id>/<n>.webp"). Pointing the site at object storage therefore
+# means setting one variable, not rewriting ~17,800 paths.
 #
 #   TP_IMAGE_BASE=https://pub-xxxx.r2.dev   (Cloudflare R2 public bucket)
 #
@@ -61,7 +61,7 @@ cat > "$TARGET" <<EOF
  * window.TP_IMAGE_BASE is the origin that serves listing photos.
  *
  * Listing photos live in the database as site-relative paths such as
- * "assets/img/220135651/1.jpg", so the same rows work whether the images are
+ * "assets/img/220135651/1.webp", so the same rows work whether the images are
  * served from this origin or from object storage such as Cloudflare R2.
  * js/app.js reads this value once, when it initialises, and resolves every
  * listing photo through it. Paths that are already absolute are left alone.

@@ -3,7 +3,7 @@
  * window.TP_IMAGE_BASE is the origin that serves listing photos.
  *
  * Listing photos live in the database as site-relative paths such as
- * "assets/img/220135651/1.jpg", so the same rows work whether the images are
+ * "assets/img/220135651/1.webp", so the same rows work whether the images are
  * served from this origin or from object storage such as Cloudflare R2.
  * js/app.js reads this value once, when it initialises, and resolves every
  * listing photo through it. Paths that are already absolute are left alone.

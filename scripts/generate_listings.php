@@ -543,7 +543,7 @@ $pool = array_values(array_filter(
      * would keep cloning each other. */
     static fn($p) => is_dir($p)
         && (int) basename($p) < GEN_ID_BASE
-        && count(glob($p . '/*.jpg')) >= 4
+        && count((array) glob($p . '/*.{jpg,webp}', GLOB_BRACE)) >= 4
 ));
 if (!$pool) {
     fwrite(STDERR, "No assets/img/* folders found to reuse.\n");
@@ -889,10 +889,19 @@ foreach ($catNames as $ci => $catName) {
         $poolIdx++;
         $srcId   = basename($src);
         $imgFrom[$id] = $srcId;
-        $nImgs   = count(glob($src . '/*.jpg'));
+        /* Enumerate the files that are actually in the pool folder rather than
+         * rebuilding 1.jpg..n.jpg: the pool is WebP now, and a mixed folder
+         * during a migration must not list the same photo twice. Keying by
+         * stem lets a .webp win over a same-named .jpg. */
+        $poolImgs = [];
+        foreach ((array) glob($src . '/*.{jpg,webp}', GLOB_BRACE) as $file) {
+            $poolImgs[pathinfo($file, PATHINFO_FILENAME)] = basename($file);
+        }
+        ksort($poolImgs, SORT_NATURAL);
+        $nImgs   = count($poolImgs);
         $imgs    = [];
-        for ($k = 1; $k <= $nImgs; $k++) {
-            $imgs[] = 'assets/img/' . $id . '/' . $k . '.jpg';
+        foreach ($poolImgs as $file) {
+            $imgs[] = 'assets/img/' . $id . '/' . $file;
         }
 
         /* ---- auction fields ---- */
@@ -1009,7 +1018,7 @@ foreach ($rows as $r) {
         fwrite(STDERR, "mkdir failed: $to\n");
         exit(1);
     }
-    foreach (glob($from . '/*.jpg') as $src) {
+    foreach (glob($from . '/*.{jpg,webp}', GLOB_BRACE) as $src) {
         $dest = $to . '/' . basename($src);
         exec('cp -c ' . escapeshellarg($src) . ' ' . escapeshellarg($dest) . ' 2>/dev/null');
         if (!is_file($dest)) {

@@ -720,10 +720,10 @@ if ($filter === '' || str_contains('generator', $filter)) {
     /* The generator reads its image pool from assets/img/ and, in --dry-run,
      * writes nothing at all (no DB rows, no files): it is safe to run against
      * this throwaway database. There is no pool on a machine that has not
-     * scraped the 1.9 GB of photos, so skip rather than fail there. */
+     * scraped the listing photos, so skip rather than fail there. */
     $hasPool = false;
     foreach ((array) glob(TP_PROJECT_DIR . '/assets/img/*') as $p) {
-        if (is_dir($p) && (int) basename($p) < 270000001 && count((array) glob($p . '/*.jpg')) >= 4) {
+        if (is_dir($p) && (int) basename($p) < 270000001 && count((array) glob($p . '/*.{jpg,webp}', GLOB_BRACE)) >= 4) {
             $hasPool = true;
             break;
         }

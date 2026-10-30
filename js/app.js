@@ -302,7 +302,7 @@
 
     /* ---------- listing image base ----------
      * Listing photos are stored in the database as site-relative paths
-     * ("assets/img/<id>/<n>.jpg") so the dataset stays portable: the same rows
+     * ("assets/img/<id>/<n>.webp") so the dataset stays portable: the same rows
      * work when the images sit on the same origin, and when they are served
      * from object storage such as Cloudflare R2. Only the base changes.
      *

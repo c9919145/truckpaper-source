@@ -3,7 +3,7 @@
 
 Production serves listing photos from object storage so the web service never
 carries 1.9 GB of images. The database stores site-relative paths such as
-"assets/img/220135651/1.jpg", and js/app.js resolves them against
+"assets/img/220135651/1.webp", and js/app.js resolves them against
 TP_IMAGE_BASE. That means the object key must be exactly the stored path --
 nothing is renamed, so the same rows keep working either way.
 
@@ -78,7 +78,7 @@ def local_images() -> list[Path]:
 
 
 def object_key(path: Path) -> str:
-    """Key must equal the stored path: assets/img/<id>/<n>.jpg."""
+    """Key must equal the stored path: assets/img/<id>/<n>.webp."""
     return path.relative_to(PROJECT).as_posix()
 
 
@@ -112,6 +112,11 @@ def upload_one(client, path: Path, bucket: str, content_type: str) -> tuple[bool
 
 
 def content_type_for(path: Path) -> str:
+    if path.suffix.lower() in {".jpg", ".jpeg"}:
+        with open(path, "rb") as fh:
+            if fh.read(3) != b"\xff\xd8\xff":
+                # 17 SVG placeholders are stored under a .jpg name.
+                return "image/svg+xml"
     return {
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",

@@ -200,7 +200,7 @@ foreach ($required as $file => $why) {
 
 /* Deliberately-excluded heavy things, stated so their absence is not a
  * surprise later. */
-foreach (['assets/img' => '2.03 GB of photos, served from object storage via TP_IMAGE_BASE'] as $path => $why) {
+foreach (['assets/img' => 'the local photo pool, served from object storage via TP_IMAGE_BASE'] as $path => $why) {
     if ($excluded($path)) {
         note("{$path} is excluded from the image — {$why}. Correct.");
     } else {

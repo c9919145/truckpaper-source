@@ -174,9 +174,59 @@ def looks_like_jpeg(path):
     return head == b"\xff\xd8\xff"
 
 
+def resize_webp(src, dst, longest, quality):
+    """Shrink a WebP listing photo. sips reads WebP but cannot write it, so
+    Pillow is preferred and dwebp/cwebp is the fallback."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_suffix(".tmp.webp")
+
+    try:
+        from PIL import Image
+    except ImportError:
+        Image = None
+    if Image is not None:
+        try:
+            with Image.open(src) as im:
+                im = im.convert("RGB")
+                im.thumbnail((longest, longest), Image.LANCZOS)
+                im.save(tmp, "WEBP", quality=quality, method=6)
+            if tmp.exists() and tmp.stat().st_size:
+                tmp.replace(dst)
+                return "resized"
+        except Exception:
+            pass
+        tmp.unlink(missing_ok=True)
+
+    if shutil.which("dwebp") and shutil.which("cwebp"):
+        png = dst.with_suffix(".tmp.png")
+        try:
+            down = subprocess.run(
+                ["dwebp", "-quiet", "-scale", str(longest), str(longest),
+                 str(src), "-o", str(png)],
+                capture_output=True,
+            )
+            if down.returncode == 0 and png.exists():
+                enc = subprocess.run(
+                    ["cwebp", "-quiet", "-q", str(quality), "-m", "6",
+                     str(png), "-o", str(tmp)],
+                    capture_output=True,
+                )
+                if enc.returncode == 0 and tmp.exists() and tmp.stat().st_size:
+                    tmp.replace(dst)
+                    return "resized"
+        finally:
+            png.unlink(missing_ok=True)
+            tmp.unlink(missing_ok=True)
+
+    shutil.copy2(src, dst)
+    return "failed"
+
+
 def resize_one(src, dst, longest, quality):
     """Returns "resized", "copied" or "failed"."""
     dst.parent.mkdir(parents=True, exist_ok=True)
+    if src.suffix.lower() == ".webp":
+        return resize_webp(src, dst, longest, quality)
     if src.suffix.lower() in {".jpg", ".jpeg"} and looks_like_jpeg(src):
         # sips rewrites in place when no -o is given, so work on a copy and
         # keep the original untouched if it fails.
@@ -197,7 +247,7 @@ def resize_one(src, dst, longest, quality):
     return "copied"
 
 
-def build_images(out, longest, quality, workers):
+def build_images(out, longest, quality, webp_quality, workers):
     src_root = REPO / "assets" / "img"
     dst_root = out / "assets" / "img"
     files = [p for p in src_root.rglob("*")
@@ -206,8 +256,9 @@ def build_images(out, longest, quality, workers):
         die("assets/img is empty")
 
     def job(src):
+        q = webp_quality if src.suffix.lower() == ".webp" else quality
         return resize_one(src, dst_root / src.relative_to(src_root),
-                          longest, quality)
+                          longest, q)
 
     counts = {"resized": 0, "copied": 0, "failed": []}
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -233,10 +284,14 @@ def main():
                     help="absolute API root for a separately hosted backend "
                          "(default: empty, i.e. same origin)")
     ap.add_argument("--out", required=True, help="output directory (must not exist)")
-    ap.add_argument("--longest", type=int, default=900,
-                    help="longest edge in px for listing photos (default: 900)")
+    ap.add_argument("--longest", type=int, default=800,
+                    help="longest edge in px for listing photos (default: 800; "
+                         "keeps the published bundle inside the 1 GB Pages limit "
+                         "now that photos are WebP)")
     ap.add_argument("--quality", type=int, default=70,
                     help="JPEG quality 1-100 (default: 70)")
+    ap.add_argument("--webp-quality", type=int, default=58,
+                    help="WebP quality 1-100 (default: 58)")
     ap.add_argument("--workers", type=int, default=8, help="image workers")
     ap.add_argument("--skip-images", action="store_true",
                     help="build the shell only; no listing photography")
@@ -273,7 +328,7 @@ def main():
         print(f"resizing listing photos to {args.longest}px / q{args.quality} ...",
               flush=True)
         n_images, n_resized, n_copied = build_images(
-            out, args.longest, args.quality, args.workers)
+            out, args.longest, args.quality, args.webp_quality, args.workers)
         print(f"  resized {n_resized}/{n_images}"
               + (f", copied {n_copied} as-is (SVG placeholders)"
                  if n_copied else ""))
