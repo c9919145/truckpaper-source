@@ -16,8 +16,22 @@ API, because GitHub Pages cannot run server-side code or query MariaDB.
 
 ## Local full demo
 
-Requirements: PHP 8.1+, MariaDB 10.4+, and (on macOS) XAMPP. The included
-launcher uses the XAMPP binaries and a project-local MariaDB data directory.
+### Option A — Docker (portable)
+
+Requirements: Docker Desktop or Docker Engine with Compose.
+
+```bash
+cp .env.example .env       # set TP_DB_ROOT_PASS and TP_DB_PASS
+docker compose up -d --build
+docker compose exec web php admin/inc/seed.php
+docker compose exec web php scripts/create_demo_accounts.php
+open http://localhost:8080/
+```
+
+### Option B — prepared macOS/XAMPP machine
+
+The included launcher uses the XAMPP binaries and a project-local MariaDB data
+directory.
 
 ```bash
 ./xampp-start.sh
@@ -174,6 +188,7 @@ Latest verified results:
 | Desktop smoke | 25 / 25 passed |
 | Static preview smoke | 25 / 25 passed |
 | GitHub Pages preview smoke | 25 / 25 passed |
+| Live GitHub Pages HTTP check | 200, correct title and 727 count |
 | Interaction checks | all passed |
 | Deploy verification | 36 passed, 0 failed, 1 expected local-origin warning |
 

@@ -174,6 +174,7 @@ the static and GitHub Pages builds.
 | Desktop smoke | `DESKTOP=1 node scripts/smoke.js http://localhost` | **25 / 25 passed** |
 | Static preview | `node scripts/smoke.js http://localhost:8099` | **25 / 25 passed** |
 | GitHub Pages preview | `node scripts/smoke.js http://localhost:8097/truckpaper-source` | **25 / 25 passed** |
+| Live GitHub Pages deployment | `curl https://c9919145.github.io/truckpaper-source/` | **HTTP 200, correct title and 727 count** |
 | Interaction checks | `node scripts/interaction-tests.js <url>` | **all passed** |
 | Deploy verification | `php scripts/verify_deploy.php http://localhost` | **36 passed, 0 failed, 1 warning** |
 
@@ -218,6 +219,18 @@ Coverage includes:
 Open https://c9919145.github.io/truckpaper-source/
 
 ### Full local demo
+
+Portable Docker path:
+
+```bash
+cp .env.example .env       # set TP_DB_ROOT_PASS and TP_DB_PASS
+docker compose up -d --build
+docker compose exec web php admin/inc/seed.php
+docker compose exec web php scripts/create_demo_accounts.php
+open http://localhost:8080/
+```
+
+Prepared macOS/XAMPP path:
 
 ```bash
 ./xampp-start.sh
