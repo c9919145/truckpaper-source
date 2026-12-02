@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="TruckPaper" />
+  <meta property="og:title" content="TruckPaper — Used &amp; New Trucks for Sale" />
+  <meta property="og:description" content="Browse a wide selection of new and used Sleeper Trucks for sale near you at TruckPaper.com" />
+  <meta property="og:image" content="/assets/pwa/icon-512.png" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="TruckPaper — Used &amp; New Trucks for Sale" />
+  <meta name="twitter:description" content="Browse a wide selection of new and used Sleeper Trucks for sale near you at TruckPaper.com" />
+  <meta name="twitter:image" content="/assets/pwa/icon-512.png" />
+  <title>Sleeper Trucks For Sale - 13,652 Listings | TruckPaper.com</title>
+  <meta name="description" content="Browse a wide selection of new and used Sleeper Trucks for sale near you at TruckPaper.com" />
+  <meta name="theme-color" content="#12437c" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0c2e56" media="(prefers-color-scheme: dark)" />
+  <meta name="color-scheme" content="light" />
+
+  <!-- Installable / add-to-home-screen support (Android + iOS) -->
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TruckPaper" />
+  <link rel="apple-touch-icon" href="assets/pwa/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/pwa/icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="assets/pwa/icon-512.png" />
+  <link rel="mask-icon" href="assets/logo.svg" color="#12437c" />
+
+  <base href="/truckpaper-source/" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"TruckPaper.com","url":"https://www.truckpaper.com","contactPoint":{"@type":"ContactPoint","telephone":"+1 913-489-7118","email":"c9919145@gmail.com","contactType":"customer service"}}</script>
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css?family=Raleway:300,400,500,600,700,800%7CUbuntu:300,400,500,700%7CRoboto:300,400,500,700&display=swap" onload="this.rel='stylesheet'" />
+  <link rel="preload" as="style" href="https://media.sandhills.com/CDN/CSS/Font-Awesome/6.4.2/css/all.min.css" onload="this.rel='stylesheet'" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <script>
+    /* Register the service worker for offline shell + add-to-home-screen.
+       Registering after load keeps it off the critical path. */
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("/truckpaper-source/sw.js").catch(function () {});
+      });
+    }
+  </script>
+</head>
+<body>
+  <div class="skip-links">
+    <a href="#main-content">Skip to main content</a>
+    <a href="#filters">Skip to listing filters</a>
+  </div>
+
+  <div class="util-bar">
+    <div class="util-inner">
+      <span id="account-bar" hidden>
+        <button type="button" class="account-btn" aria-haspopup="true" aria-expanded="false">My Account <i class="fas fa-caret-down"></i></button><span class="sep">|</span>
+      </span>
+      <a data-route href="/truckpaper-source/login" id="login-link">Login</a><span class="sep">|</span>
+      <a data-route href="/truckpaper-source/dealer-portal">Dealer Portal</a><span class="sep">|</span>
+      <a href="https://vip.truckpaper.com" target="_blank" rel="noopener">VIP Portal</a><span class="sep">|</span>
+      <a data-route href="/truckpaper-source/register" id="register-link">Register</a><span class="sep">|</span>
+      <a data-route href="/truckpaper-source/advertising">Advertising</a><span class="sep">|</span>
+      <a href="mailto:c9919145@gmail.com">Contact Us</a><span class="sep">|</span>
+      <a href="tel:+19134897118">+1 913-489-7118</a><span class="sep">|</span>
+      <button type="button" class="lang-btn" aria-label="Language" aria-haspopup="true" aria-expanded="false">
+        EN <img src="assets/flag.png" alt="" />
+      </button>
+      <span class="sep">|</span>
+      <a data-route href="/truckpaper-source/brands">Global Brands</a>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="header-main">
+      <a class="logo" data-route href="/truckpaper-source/" aria-label="TruckPaper Home">
+        <img src="assets/logo.svg" alt="TruckPaper" />
+      </a>
+      <div class="search-wrap" role="search">
+        <div class="search-tabs">
+          <button type="button" class="active" data-tab="trucks">Trucks &amp; Trailers</button>
+          <button type="button" data-tab="dismantled">Dismantled</button>
+          <button type="button" data-tab="components">Components</button>
+          <button type="button" data-tab="parts">Parts</button>
+        </div>
+        <div class="search-input-row">
+          <label class="sr-only" for="q">Search</label>
+          <input id="q" type="text" placeholder="Search (ex: Keywords or Quick Find Code)" />
+          <button type="button" class="search-btn">Search</button>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="mobile-nav-btn" id="mobile-nav-btn" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-nav">
+          <i class="fas fa-bars"></i>
+        </button>
+        <a data-route href="/truckpaper-source/sell">Sell Your Equipment</a>
+        <a class="get-financing" data-route href="/truckpaper-source/financing">
+          <img src="assets/currency-icon.png" alt="" />
+          Get Financing
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Slide-in navigation for phones. Same links as the util bar and
+       category nav, restacked for touch. -->
+  <div class="mobile-nav" id="mobile-nav" inert>
+    <div class="mobile-nav-head">
+      <strong>Menu</strong>
+      <button type="button" class="mobile-nav-close" id="mobile-nav-close" aria-label="Close menu">
+        <i class="fas fa-times"></i>
+      </button>
+    </div>
+    <div class="mobile-nav-body">
+      <a data-route href="/truckpaper-source/">Home</a>
+      <a data-route href="/truckpaper-source/dealers">Find Dealers</a>
+      <a data-route href="/truckpaper-source/trucks">Trucks For Sale</a>
+      <a data-route href="/truckpaper-source/trucks/trailers">Trailers For Sale</a>
+      <a data-route href="/truckpaper-source/email-signup">Email Signup</a>
+      <a data-route href="/truckpaper-source/market-reports">Get Market Reports</a>
+      <a data-route href="/truckpaper-source/hosted-websites">Hosted Websites</a>
+      <a data-route href="/truckpaper-source/want-to-buy">Post A Free Want To Buy</a>
+      <a data-route href="/truckpaper-source/values">High/Low/Average Values</a>
+      <a data-route href="/truckpaper-source/brands">Global Brands</a>
+      <a data-route href="/truckpaper-source/financing">Get Financing</a>
+      <a data-route href="/truckpaper-source/sell">Sell Your Equipment</a>
+      <a data-route href="/truckpaper-source/advertising">Advertising</a>
+      <a data-route href="/truckpaper-source/watch-list">Watch List</a>
+      <a data-route href="/truckpaper-source/alerts">Alerts</a>
+      <hr />
+      <a data-route href="/truckpaper-source/login" id="mobile-nav-login">Login</a>
+      <a data-route href="/truckpaper-source/register" id="mobile-nav-register">Register</a>
+      <a data-route href="/truckpaper-source/dealer-portal">Dealer Portal</a>
+      <a href="https://vip.truckpaper.com" target="_blank" rel="noopener">VIP Portal</a>
+      <a href="mailto:c9919145@gmail.com">Contact Us</a>
+      <a href="tel:+19134897118">+1 913-489-7118</a>
+    </div>
+  </div>
+  <div class="mobile-nav-backdrop" id="mobile-nav-backdrop"></div>
+
+  <nav class="cat-nav" aria-label="Site">
+    <div class="cat-nav-inner">
+      <button type="button" class="cat-categories-btn" aria-haspopup="true" aria-expanded="false" data-cat-panel="cat-panel">
+        Categories <span class="caret"><i class="fas fa-caret-down"></i></span>
+      </button>
+      <a data-route href="/truckpaper-source/trucks">Trucks For Sale</a>
+      <a data-route href="/truckpaper-source/trucks/trailers">Trailers For Sale</a>
+      <a data-route href="/truckpaper-source/dealers">Find Dealers</a>
+      <a data-route href="/truckpaper-source/email-signup">Email Signup</a>
+      <a data-route href="/truckpaper-source/market-reports">Get Market Reports</a>
+      <a data-route href="/truckpaper-source/hosted-websites">Hosted Websites</a>
+      <a data-route href="/truckpaper-source/want-to-buy">Post A Free Want To Buy</a>
+      <button type="button" class="more-btn" aria-haspopup="true" aria-expanded="false">More <i class="fas fa-caret-down"></i></button>
+    </div>
+  </nav>
+  <div class="cat-panel" id="cat-panel" hidden>
+    <div class="cat-panel-grid" id="category-menu-links"></div>
+  </div>
+
+  <div class="chip-strip">
+    <div class="chip-strip-inner" id="category-chips"></div>
+  </div>
+
+  <main class="page" id="main-content">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <div class="breadcrumb-links">
+        <a data-route href="/truckpaper-source/">FIND COMMERCIAL TRUCKS &amp; TRAILERS FOR SALE</a> &gt;
+        <a data-route href="/truckpaper-source/">TRUCKS FOR SALE</a> &gt;
+        SLEEPER TRUCKS
+      </div>
+      <div class="media-buttons">
+        <a class="print-this" href="#" aria-label="Print" title="Print"><i class="fas fa-print"></i></a>
+        <button class="share-this" id="share" type="button" aria-label="Share This" title="Share This"><i class="fas fa-share-alt"></i></button>
+      </div>
+    </nav>
+
+    <div class="page-title-row">
+      <div class="title-block">
+        <h1>Sleeper Trucks For Sale</h1>
+        <strong class="list-listings-count" id="results-count-top">1 - 28 of 13,652 Listings</strong>
+      </div>
+      <a class="hla-btn" data-route href="/truckpaper-source/values"><i class="fas fa-long-arrow-alt-up"></i> <i class="fas fa-long-arrow-alt-down"></i> <span>High/Low/Average</span></a>
+    </div>
+
+    <div class="about-teaser">
+      <strong>About Sleeper Trucks</strong>
+      Designed for long-haul trips, sleeper trucks have an extra compartment in the rear of the cab with living space that includes a bed, storage, refrigerator, microwave, and more.
+      <a class="read-more" href="#about">Read More</a>
+    </div>
+
+    <div class="layout">
+      <aside class="filters" id="filters">
+        <div class="filters-head">
+          <span>Applied Filters</span>
+          <button type="button" class="clear">Clear All</button>
+        </div>
+        <div class="applied">
+          <div class="applied-label">Applied Filters</div>
+          <button type="button" class="applied-chip">Sleeper Trucks <span class="x">×</span></button>
+          <div style="margin-top:8px">
+            <button type="button" class="open-applied-modal" style="font-size:12px;font-weight:700">View All Selected Options</button>
+          </div>
+        </div>
+        <div class="filter-actions">
+          <button type="button" id="save-search">Save This Search</button>
+          <button type="button" class="primary" id="quick-search">Quick Search</button>
+        </div>
+        <div class="kw-box">
+          <label for="keywords">keywords</label>
+          <div class="kw-row">
+            <input id="keywords" type="text" placeholder="Enter Keyword(s)" />
+            <button type="button">Search</button>
+          </div>
+        </div>
+        <ul class="filter-list" id="filter-list"></ul>
+        <div class="blog-side" id="blog-side">
+          <h3>Blog Posts Related to Sleeper Trucks For Sale</h3>
+        </div>
+      </aside>
+
+      <section class="results" aria-label="Search results">
+        <div class="results-toolbar">
+          <div class="toolbar-left">
+            <span class="count" id="results-count">1 - 28 of 13,652 Listings</span>
+            <div class="closest-toggle">
+              <label class="closest" for="show-closest-first-toggle">Show Closest First:</label>
+              <div class="toggle">
+                <input type="checkbox" id="show-closest-first-toggle" />
+                <div class="toggle__switch"></div>
+                <div class="toggle__track"></div>
+              </div>
+            </div>
+          </div>
+          <div class="toolbar-right">
+            <div class="fti-toggle">
+              <span id="rental-toggle" role="button" tabindex="0" class="sort" aria-label="Rental View" title="Rental View">
+                <img src="assets/ry.png" alt="RentalYard Logo" /> Rent/Lease
+              </span>
+              <span id="sale-toggle" role="button" tabindex="0" class="sort active" aria-label="For Sale View" title="For Sale View">All</span>
+            </div>
+            <button type="button" class="options-modal-btn"><i class="fa-solid fa-gear"></i><span>Options</span></button>
+            <label class="sort-label">
+              <i class="fas fa-sort-amount-down"></i>
+              Sort
+              <select id="sort" aria-label="Sort">
+                <option>Featured Listings</option>
+                <option>Price: Low to High</option>
+                <option>Price: High to Low</option>
+                <option>Year: Newest</option>
+                <option>Year: Oldest</option>
+                <option>Mileage: Low to High</option>
+                <option>Mileage: High to Low</option>
+                <option>Recently Updated</option>
+                <option>Newest Listed</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="top-banner-ad-container">
+          <div class="banner-ad-container ad-slot" data-slot="Top">
+            <span class="ad-label">Advertisement</span>
+          </div>
+        </div>
+
+        <div id="listings"></div>
+
+        <nav class="pagination" aria-label="Pagination">
+          <button type="button" class="prev" disabled aria-label="First">‹ &nbsp;‹</button>
+          <button type="button" class="prev" disabled>‹ Prev</button>
+          <button type="button" class="active">1</button>
+          <button type="button">2</button>
+          <button type="button">3</button>
+          <button type="button">4</button>
+          <button type="button">5</button>
+          <button type="button">6</button>
+          <span class="pg-ellipsis">…</span>
+          <button type="button" class="next">Next ›</button>
+          <button type="button" class="next" aria-label="Last">› &nbsp;›</button>
+        </nav>
+      </section>
+    </div>
+
+    <div class="listing-control-bar" id="nav-control-bar">
+      <div class="control-left">
+        <a class="bar-item vip" data-route href="/truckpaper-source/values">
+          <img src="assets/vip.png" alt="Value Insight Portal" />
+          <span>Values</span>
+        </a>
+        <a class="bar-item" data-route href="/truckpaper-source/values">
+          <i class="fas fa-long-arrow-alt-up"></i>
+          <i class="fas fa-long-arrow-alt-down"></i>
+          <span>Hi/Lo/Avg</span>
+        </a>
+      </div>
+      <a class="bar-item bar-filter" href="#" role="button">
+        <i class="fas fa-filter"></i>
+        <span>Filter</span>
+      </a>
+      <div class="control-right">
+        <a class="bar-item" data-route href="/truckpaper-source/watch-list">
+          <i class="fas fa-heart"></i>
+          <span>Watch List</span>
+        </a>
+        <a class="bar-item" data-route href="/truckpaper-source/alerts">
+          <i class="fas fa-bell"></i>
+          <span>Alerts</span>
+        </a>
+      </div>
+      <button type="button" class="collapse-caret" title="Collapse" aria-label="Collapse">
+        <i class="fas fa-caret-down"></i>
+      </button>
+    </div>
+
+    <section class="about-section" id="about">
+      <h2>About Sleeper Trucks</h2>
+      <div class="about-grid">
+        <div>
+          <p>
+            Sleeper trucks, designed for long-haul trips, feature an extra compartment to the rear of the cab that is generally outfitted with a bunk, a refrigerator, storage space, and other amenities where the driver can relax and sleep through the night while on routes scheduled to last more than a day. Unlike <a data-route href="/truckpaper-source/trucks/day-cab-trucks">day cab trucks</a>, a sleeper cab gives drivers the flexibility to park the truck when their work day is over and eat and sleep in it, rather than mapping out roadside food and lodging along their route, as well as added security as the load isn’t left unattended for long periods of time.
+          </p>
+          <h3>Sleeper Cab Amenities</h3>
+          <p>
+            Today in the U.S., most sleeper trucks are conventional long-nose models and are available with single or tandem drive axles and a sleeper area in a variety of sizes with a flat, mid, or raised roof to allow drivers to stand up inside the cab. Popular models such as the Freightliner Cascadia, Mack Pinnacle, and International ProStar offer expansive, customizable living spaces with amenities such as refrigerators, microwaves, and televisions. Large comfortable beds, double bunks, and Murphy-style arrangements are available while the living space is further enhanced by dimmable lighting, stowable tables or dinettes with additional seating, and ample storage.
+          </p>
+          <h3>Find The Right Sleeper Truck</h3>
+          <p>
+            You’ll find a large selection of new and used sleeper trucks from major manufacturers such as
+            <a data-route href="/truckpaper-source/trucks/freightliner">Freightliner</a>,
+            <a data-route href="/truckpaper-source/trucks/international">International</a>,
+            <a data-route href="/truckpaper-source/trucks/kenworth">Kenworth</a>,
+            <a data-route href="/truckpaper-source/trucks/mack">Mack</a>,
+            <a data-route href="/truckpaper-source/trucks/peterbilt">Peterbilt</a>,
+            <a data-route href="/truckpaper-source/trucks/volvo">Volvo</a>, and
+            <a data-route href="/truckpaper-source/trucks/western-star">Western Star</a>
+            for sale at TruckPaper.com.
+          </p>
+          <div class="search-by">
+            <a data-route href="/truckpaper-source/search">Search By Manufacturer</a>
+            <a data-route href="/truckpaper-source/search">Search By State</a>
+            <a data-route href="/truckpaper-source/search">Search By Specs</a>
+          </div>
+          <p class="about-contact">
+            Questions about a listing? Call <a href="tel:+19134897118">+1 913-489-7118</a>
+            or <a href="mailto:c9919145@gmail.com">email c9919145@gmail.com</a>.
+          </p>
+          <p class="disclaimer">
+            *Monthly payment stated above assumes a secured commercial use loan transaction available for highly qualified commercial loan applicants. Actual loan payment amount and terms may vary. Consumer financing not available for consumers residing in Nevada. Additional state restrictions may apply. Equal opportunity lender. Click <a data-route href="/truckpaper-source/legal#licenses">here</a> for more state licenses and disclosures. NMLS ID: 1857954. VERMONT RESIDENTS: THIS IS A LOAN SOLICITATION ONLY. CurrencyFinance IS NOT THE LENDER. INFORMATION RECEIVED WILL BE SHARED WITH ONE OR MORE THIRD PARTIES IN CONNECTION WITH YOUR LOAN INQUIRY. THE LENDER MAY NOT BE SUBJECT TO ALL VERMONT LENDING LAWS. THE LENDER MAY BE SUBJECT TO FEDERAL LENDING LAWS. CALIFORNIA RESIDENTS: Financing provided or arranged by Express Tech-Financing, LLC dba Currency pursuant to California Finance Lender License #60DBO54873
+          </p>
+        </div>
+        <figure class="about-img">
+          <img id="about-img" alt="Freightliner Cascadia 126 Sleeper Truck" src="" />
+          <figcaption>Freightliner Cascadia 126 Sleeper Truck</figcaption>
+        </figure>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-tools">
+      <div class="footer-tools-inner">
+        <a data-route href="/truckpaper-source/values"><img src="assets/vip.png" alt="Value Insight Portal" /> Values</a>
+        <a data-route href="/truckpaper-source/values">Hi/Lo/Avg</a>
+        <a href="#" role="button" class="bar-filter">Filter</a>
+        <a data-route href="/truckpaper-source/watch-list">Watch List</a>
+        <a data-route href="/truckpaper-source/alerts">Alerts</a>
+        <a data-route href="/truckpaper-source/returns">Returns and Refunds</a>
+        <a href="https://www.fr8star.com/" target="_blank" rel="noopener">FR8Star Shipping</a>
+        <a href="https://www.gocurrency.com/" target="_blank" rel="noopener">Currency Financing</a>
+        <a data-route href="/truckpaper-source/advertising">Advertising</a>
+        <a href="mailto:c9919145@gmail.com">Contact Us</a>
+        <a href="tel:+19134897118">+1 913-489-7118</a>
+        <a data-route href="/truckpaper-source/subscriptions">Subscriptions</a>
+      </div>
+    </div>
+    <div class="footer-main">
+      <div class="footer-links">
+        <a data-route href="/truckpaper-source/returns">Returns and Refunds</a>
+        <a href="https://www.fr8star.com/" target="_blank" rel="noopener">FR8Star Shipping</a>
+        <a href="https://www.gocurrency.com/" target="_blank" rel="noopener">Currency Financing</a>
+        <a data-route href="/truckpaper-source/advertising">Advertising</a>
+        <a href="mailto:c9919145@gmail.com">Contact Us</a>
+        <a href="tel:+19134897118">+1 913-489-7118</a>
+        <a data-route href="/truckpaper-source/subscriptions">Subscriptions</a>
+      </div>
+      <div class="socials">
+        <a href="https://www.facebook.com/search/top?q=TruckPaper" target="_blank" rel="noopener" aria-label="Facebook">f</a>
+        <a href="https://x.com/search?q=TruckPaper" target="_blank" rel="noopener" aria-label="X">𝕏</a>
+        <a href="https://www.linkedin.com/search/results/all/?keywords=TruckPaper" target="_blank" rel="noopener" aria-label="LinkedIn">in</a>
+        <a href="https://www.instagram.com/explore/tags/truckpaper/" target="_blank" rel="noopener" aria-label="Instagram">ig</a>
+      </div>
+    </div>
+    <div class="sister-sites">
+      <a data-route href="/truckpaper-source/brands">Utility Trailers For Sale</a>
+      <a data-route href="/truckpaper-source/brands">Vocational Trucks For Sale</a>
+      <a data-route href="/truckpaper-source/brands">Motorsports and Powersports For Sale</a>
+      <a data-route href="/truckpaper-source/brands">Campers, Travel Trailers, and RVs For Sale</a>
+      <a data-route href="/truckpaper-source/brands">Power Systems and Generators For Sale</a>
+      <a data-route href="/truckpaper-source/brands">Farm Equipment Online Auctions</a>
+    </div>
+    <div class="legal-bar">
+      <a data-route href="/truckpaper-source/legal#notices">Legal Notices &amp; Accessibility</a>
+      <a data-route href="/truckpaper-source/legal#privacy">Privacy Policy</a>
+      <a data-route href="/truckpaper-source/legal#ca-privacy">CA Privacy Policy and Rights</a>
+      <a data-route href="/truckpaper-source/legal#choices"><img src="assets/privacy.png" alt="" /> Your Privacy Choices</a>
+      <a data-route href="/truckpaper-source/sitemap">Site Map</a>
+      <div class="copy">Copyright © 2026 Sandhills Global | Reproduction without expressed written consent is forbidden.</div>
+    </div>
+  </footer>
+
+  <div class="mobile-tools" role="navigation" aria-label="Quick tools">
+    <a data-route href="/truckpaper-source/values"><img src="assets/vip.png" alt="" style="height:16px;margin:0 auto 2px" />Values</a>
+    <a data-route href="/truckpaper-source/values">Hi/Lo/Avg</a>
+    <button type="button" id="mobile-filter">Filter</button>
+    <a data-route href="/truckpaper-source/watch-list">Watch List</a>
+    <a data-route href="/truckpaper-source/alerts">Alerts</a>
+  </div>
+
+  <script>
+    (function () {
+      if (window.__tpBooted) return;
+      window.__tpBooted = true;
+      function load(src, cb) {
+        if (load._done[src]) { if (cb) cb(); return; }
+        load._done[src] = true;
+        var s = document.createElement("script");
+        s.src = src;
+        s.onload = cb;
+        /* Never let one missing script stall the whole boot chain — keep going.
+         * js/config.js is the one that can legitimately be absent. */
+        s.onerror = cb;
+        document.body.appendChild(s);
+      }
+      load._done = {};
+      /* config.js carries window.TP_IMAGE_BASE and has to be in place before
+       * app.js runs, because app.js resolves every listing photo through it. */
+      load("js/config.js", function () {
+        load("js/router.js", function () {
+          load("js/data.js", function () {
+            load("js/api.js", function () {
+              load("js/auth.js", function () {
+                load("js/seller.js", function () {
+                  load("js/app.js");
+                });
+              });
+            });
+          });
+        });
+      });
+      function retry() {
+        if (!window.TP_ROUTER) load("js/router.js");
+        if (!window.TP_DATA) load("js/data.js", function () { load("js/api.js", function () { load("js/auth.js", function () { load("js/seller.js", function () { load("js/app.js"); }); }); }); });
+        else if (!window.TP_API) load("js/api.js", function () { load("js/auth.js", function () { load("js/seller.js", function () { load("js/app.js"); }); }); });
+        else if (!window.TP_AUTH) load("js/auth.js", function () { load("js/seller.js", function () { load("js/app.js"); }); });
+        else if (!window.TP_SELLER) load("js/seller.js", function () { load("js/app.js"); });
+      }
+      document.addEventListener("DOMContentLoaded", retry);
+      window.addEventListener("load", retry);
+      window.addEventListener("pageshow", retry);
+    })();
+  </script>
+  <noscript><div style="border:2px solid #b12a1c;padding:14px;margin:14px 0">This page requires JavaScript.</div></noscript>
+</body>
+</html>
