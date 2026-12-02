@@ -143,6 +143,10 @@ define('TP_PROJECT_DIR', dirname(__DIR__, 2));
  * tooling can regenerate without touching the committed js/data.js. */
 $tpPublicData = tp_env('TP_PUBLIC_DATA');
 define('TP_PUBLIC_DATA', ($tpPublicData !== null && $tpPublicData !== '') ? $tpPublicData : TP_PROJECT_DIR . '/js/data.js');
+/* The seed mirror written alongside the public bundle. Overridable for the same
+ * reason: a test run must not overwrite the committed data/tp_data.json. */
+$tpDataMirror = tp_env('TP_DATA_MIRROR');
+define('TP_DATA_MIRROR', ($tpDataMirror !== null && $tpDataMirror !== '') ? $tpDataMirror : TP_PROJECT_DIR . '/data/tp_data.json');
 define('TP_ADMIN_DIR',   __DIR__);
 
 /**

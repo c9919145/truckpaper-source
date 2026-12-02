@@ -442,6 +442,205 @@ final class TpMigrations
                 );
             }
         });
+
+        /* ————————————————— 005 — provenance + authorized import management —————————————————
+         *
+         * Every listing must be able to answer three questions before it may be
+         * counted as real inventory:
+         *
+         *   1. Where did it come from?          (source_name / source_url)
+         *   2. Were we allowed to use it?       (source_authorized / data_origin)
+         *   3. Is it still current?             (availability / last_seen_at)
+         *
+         * Rows that cannot answer those questions stay visible for demo purposes
+         * but are never counted toward the 5,000-listing goal. This is what keeps
+         * the marketplace honest: generated demo cards are tagged `synthetic`
+         * and legacy captures are tagged `legacy_unverified`, both with
+         * source_authorized = 0.
+         */
+        $this->step('005_provenance_imports', 'Provenance columns, taxonomy relationships, import runs/sources/errors', function (PDO $db): void {
+            $addCol = function (string $col, string $ddl) use ($db): void {
+                if (!tp_col($db, 'listings', $col)) {
+                    $db->exec("ALTER TABLE listings ADD COLUMN $col $ddl");
+                }
+            };
+
+            $addCol('data_origin', "VARCHAR(24) NOT NULL DEFAULT 'unknown' AFTER status");
+            $addCol('source_name', "VARCHAR(120) NOT NULL DEFAULT '' AFTER data_origin");
+            $addCol('source_url', "VARCHAR(600) NOT NULL DEFAULT '' AFTER source_name");
+            $addCol('source_authorized', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER source_url');
+            $addCol('availability', "VARCHAR(20) NOT NULL DEFAULT 'available' AFTER source_authorized");
+            $addCol('imported_at', 'DATETIME NULL AFTER availability');
+            $addCol('last_seen_at', 'DATETIME NULL AFTER imported_at');
+            $addCol('expires_at', 'DATETIME NULL AFTER last_seen_at');
+            $addCol('dedupe_hash', "CHAR(40) NOT NULL DEFAULT '' AFTER expires_at");
+            $addCol('color', "VARCHAR(40) NOT NULL DEFAULT '' AFTER axle");
+            $addCol('category_id', 'INT UNSIGNED NULL AFTER color');
+            $addCol('make_id', 'INT UNSIGNED NULL AFTER category_id');
+            $addCol('model_id', 'INT UNSIGNED NULL AFTER make_id');
+
+            foreach ([
+                'idx_origin'      => 'data_origin',
+                'idx_availability'=> 'availability',
+                'idx_dedupe'      => 'dedupe_hash',
+                'idx_category_id' => 'category_id',
+                'idx_make_id'     => 'make_id',
+                'idx_model_id'    => 'model_id',
+                'idx_imported'    => 'imported_at',
+            ] as $idx => $col) {
+                if (!tp_idx($db, 'listings', $idx)) {
+                    $db->exec("CREATE INDEX $idx ON listings ($col)");
+                }
+            }
+
+            /* Authorized sources the dashboard can show and the importer can
+             * validate against. A source must be marked authorized (with a
+             * license/feed reference) before the CLI/admin importer will accept
+             * rows from it — that is the compliance gate, not a UI hint. */
+            $db->exec("CREATE TABLE IF NOT EXISTS import_sources (
+              id                   INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+              name                 VARCHAR(160) NOT NULL,
+              slug                 VARCHAR(180) NOT NULL,
+              url                  VARCHAR(600) NOT NULL DEFAULT '',
+              authorization_status VARCHAR(24)  NOT NULL DEFAULT 'unavailable',
+              license_reference    VARCHAR(255) NOT NULL DEFAULT '',
+              notes                TEXT NULL,
+              active               TINYINT(1) NOT NULL DEFAULT 1,
+              created_at           TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              updated_at           TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+              UNIQUE KEY idx_source_slug (slug)
+            ) ENGINE=InnoDB");
+
+            $db->exec("CREATE TABLE IF NOT EXISTS import_runs (
+              id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+              source_id        INT UNSIGNED NULL,
+              source_name      VARCHAR(160) NOT NULL DEFAULT '',
+              source_authorized TINYINT(1) NOT NULL DEFAULT 0,
+              file_name        VARCHAR(255) NOT NULL DEFAULT '',
+              file_hash        CHAR(64) NOT NULL DEFAULT '',
+              file_format      VARCHAR(12) NOT NULL DEFAULT '',
+              dry_run          TINYINT(1) NOT NULL DEFAULT 0,
+              status           VARCHAR(20) NOT NULL DEFAULT 'running',
+              total_rows       INT UNSIGNED NOT NULL DEFAULT 0,
+              imported         INT UNSIGNED NOT NULL DEFAULT 0,
+              updated          INT UNSIGNED NOT NULL DEFAULT 0,
+              skipped_duplicate INT UNSIGNED NOT NULL DEFAULT 0,
+              failed           INT UNSIGNED NOT NULL DEFAULT 0,
+              missing_fields   INT UNSIGNED NOT NULL DEFAULT 0,
+              notes            TEXT NULL,
+              started_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              finished_at      DATETIME NULL,
+              created_by       INT UNSIGNED NULL,
+              KEY idx_run_started (started_at),
+              KEY idx_run_status (status)
+            ) ENGINE=InnoDB");
+
+            $db->exec("CREATE TABLE IF NOT EXISTS import_errors (
+              id           BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+              run_id       BIGINT UNSIGNED NOT NULL,
+              row_number   INT UNSIGNED NOT NULL DEFAULT 0,
+              external_id  VARCHAR(120) NOT NULL DEFAULT '',
+              field_name   VARCHAR(80) NOT NULL DEFAULT '',
+              message      VARCHAR(500) NOT NULL DEFAULT '',
+              raw_data     MEDIUMTEXT NULL,
+              created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              KEY idx_error_run (run_id),
+              CONSTRAINT fk_import_error_run FOREIGN KEY (run_id) REFERENCES import_runs(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB");
+
+            /* Backfill provenance for the rows that predate this migration.
+             * This is deliberately conservative: nothing is marked authorized
+             * because no written permission exists in the repository. */
+            $up = $db->prepare(
+                'UPDATE listings SET data_origin = ?, source_name = ?, source_url = ?,
+                        source_authorized = 0, availability = ?, imported_at = COALESCE(imported_at, created_at),
+                        last_seen_at = COALESCE(last_seen_at, updated_at), dedupe_hash = ?
+                  WHERE id = ?'
+            );
+            /* Columns are read defensively because this step may run on a
+             * database created by an older baseline. */
+            $rows = $db->query("SELECT id, data, vin, title, year, manufacturer, model, dealer, location, created_at, updated_at, is_sold
+                                  FROM listings WHERE data_origin = 'unknown'")->fetchAll();
+            $db->beginTransaction();
+            try {
+                foreach ($rows as $r) {
+                    $id = (int) $r['id'];
+                    $dec = json_decode((string) $r['data'], true);
+                    $dec = is_array($dec) ? $dec : [];
+                    $url = (string) ($dec['detailUrl'] ?? '');
+                    $synthetic = $id >= 270000001;
+                    if ($synthetic) {
+                        $origin = 'synthetic';
+                        $name   = 'Generated demo inventory (synthetic)';
+                        $url    = '';
+                    } else {
+                        $origin = 'legacy_unverified';
+                        $host   = strtolower((string) (parse_url($url, PHP_URL_HOST) ?: ''));
+                        if (str_contains($host, 'auctiontime')) {
+                            $name = 'AuctionTime (legacy capture, unverified)';
+                        } elseif (str_contains($host, 'equipmentfacts')) {
+                            $name = 'EquipmentFacts (legacy capture, unverified)';
+                        } elseif (str_contains($host, 'truckpaper')) {
+                            $name = 'TruckPaper (legacy capture, unverified)';
+                        } else {
+                            $name = 'Legacy capture (unverified)';
+                        }
+                    }
+                    $vin = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($r['vin'] ?? '')) ?? '');
+                    $hashSource = strlen($vin) >= 6
+                        ? 'vin:' . $vin
+                        : implode('|', [
+                            strtolower(trim((string) ($r['title'] ?? ''))),
+                            (string) ($r['year'] ?? ''),
+                            strtolower(trim((string) ($r['manufacturer'] ?? ''))),
+                            strtolower(trim((string) ($r['model'] ?? ''))),
+                            strtolower(trim((string) ($r['dealer'] ?? ''))),
+                            strtolower(trim((string) ($r['location'] ?? ''))),
+                        ]);
+                    $availability = ((int) ($r['is_sold'] ?? 0) === 1) ? 'sold' : 'available';
+                    $up->execute([$origin, $name, $url, $availability, sha1($hashSource), $id]);
+                }
+                $db->commit();
+            } catch (Throwable $e) {
+                $db->rollBack();
+                throw $e;
+            }
+
+            /* Link listings to the taxonomy tables where names match. Rows that
+             * do not match keep NULL ids and are surfaced by the admin health
+             * screen rather than silently invented. */
+            try {
+                $db->exec('UPDATE listings l JOIN categories c ON c.name = l.category SET l.category_id = c.id WHERE l.category_id IS NULL');
+                $db->exec('UPDATE listings l JOIN makes m ON m.name = l.manufacturer SET l.make_id = m.id WHERE l.make_id IS NULL');
+                $db->exec('UPDATE listings l JOIN makes m ON m.id = l.make_id JOIN models md ON md.make_id = m.id AND md.name = l.model SET l.model_id = md.id WHERE l.model_id IS NULL');
+            } catch (Throwable $e) {
+                /* taxonomy backfill is best-effort; the importer populates it */
+            }
+
+            /* Seed the source registry with the sources this project already
+             * knows about. None is authorized — the dashboard shows that. */
+            $seedSource = $db->prepare(
+                'INSERT INTO import_sources (name, slug, url, authorization_status, license_reference, notes)
+                 VALUES (?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE name = VALUES(name)'
+            );
+            $seedSource->execute([
+                'TruckPaper / Sandhills',
+                'truckpaper',
+                'https://www.truckpaper.com',
+                'unavailable',
+                '',
+                'No public API, data feed, or bulk-export permission is documented for this project. Contact Sandhills for a dealer/cloud inventory feed agreement before importing.',
+            ]);
+            $seedSource->execute([
+                'Dealer inventory feed (CSV/JSON/XML)',
+                'dealer-feed',
+                '',
+                'pending',
+                '',
+                'Use this source for an authorized dealer feed. Supply a license/agreement reference when importing.',
+            ]);
+        });
     }
 
     /** @return list<string> step ids in order */

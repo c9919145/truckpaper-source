@@ -144,13 +144,15 @@ try {
              condition_name, state_name, location, dealer, vin, updated,
              isAT, isEF, isFeatured, isPremium,
              slug, status, seller_id, mileage, horsepower, hours, engine,
-             transmission, fuel_type, drive, axle, weight_rating, approved_at)
+             transmission, fuel_type, drive, axle, weight_rating, approved_at,
+             data_origin, source_name, source_url, source_authorized, availability)
          VALUES
             (:id, :ord, :data, :title, :category, :manufacturer, :model, :year, :price,
              :cond, :state, :location, :dealer, :vin, :updated,
              :isAT, :isEF, :isFeatured, :isPremium,
              :slug, :status, :seller_id, :mileage, :horsepower, :hours, :engine,
-             :transmission, :fuel_type, :drive, :axle, :weight_rating, NOW())'
+             :transmission, :fuel_type, :drive, :axle, :weight_rating, NOW(),
+             :origin, :source_name, :source_url, :authorized, :availability)'
     );
 
     $slugs = [];
@@ -211,6 +213,14 @@ try {
             ':drive'      => (string) ($s['Drive'] ?? ''),
             ':axle'       => (string) ($s['Axle'] ?? ''),
             ':weight_rating' => (string) ($s['Weight Rating'] ?? ''),
+            /* A seed file predates the provenance columns, so anything loaded
+             * from it is an unverified capture until an authorized feed or an
+             * admin review says otherwise. Never default to authorized. */
+            ':origin'     => (string) ($l['dataOrigin'] ?? $l['data_origin'] ?? 'legacy_unverified'),
+            ':source_name' => (string) ($l['sourceName'] ?? $l['source_name'] ?? ''),
+            ':source_url' => (string) ($l['sourceUrl'] ?? $l['source_url'] ?? ''),
+            ':authorized' => !empty($l['sourceAuthorized']) ? 1 : 0,
+            ':availability' => (string) ($l['availability'] ?? 'available'),
         ]);
 
         $imgs = $l['images'] ?? [];

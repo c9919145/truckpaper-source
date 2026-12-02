@@ -99,7 +99,9 @@ if ($method === 'GET' && $apiPath === '/health') {
         'status'   => 'ok',
         'time'     => gmdate('c'),
         'db'       => tp_db()->query('SELECT 1')->fetchColumn(),
-        'listings' => (int) tp_db()->query("SELECT COUNT(*) FROM listings WHERE status='published'")->fetchColumn(),
+        'listings' => (int) tp_db()->query("SELECT COUNT(*) FROM listings
+                                             WHERE status='published' AND data_origin <> 'synthetic'
+                                               AND availability NOT IN ('expired','withdrawn')")->fetchColumn(),
         'version'  => '1',
     ]);
 }
@@ -114,11 +116,32 @@ if ($method === 'GET' && $apiPath === '/meta') {
  * API is reachable, so the SPA works against live data with no other change. */
 if ($method === 'GET' && $apiPath === '/catalog') {
     $listings = [];
-    foreach ($db->query("SELECT data FROM listings WHERE status = 'published' ORDER BY ord ASC, id ASC") as $row) {
+    /* Merge the provenance columns the same way regen_public_data() does. The
+     * front end uses these to label legacy/unverified captures and to keep
+     * demo rows out of the public marketplace. Selecting l.* here would be
+     * fine for one row, but the catalog returns the whole dataset, so avoid a
+     * per-listing seller lookup and keep this a single query. */
+    foreach ($db->query("SELECT data, data_origin, source_name, source_url, source_authorized,
+                                availability, imported_at, last_seen_at, expires_at
+                          FROM listings
+                          WHERE status = 'published'
+                            AND data_origin <> 'synthetic'
+                            AND availability NOT IN ('expired','withdrawn')
+                          ORDER BY ord ASC, id ASC") as $row) {
         $dec = json_decode((string) $row['data'], true);
-        if (is_array($dec)) {
-            $listings[] = $dec;
+        if (!is_array($dec)) {
+            continue;
         }
+        $dec['dataOrigin']       = (string) $row['data_origin'];
+        $dec['sourceName']       = (string) $row['source_name'];
+        $dec['sourceUrl']        = (string) $row['source_url'];
+        $dec['sourceAuthorized'] = (bool) $row['source_authorized'];
+        $dec['availability']     = (string) $row['availability'];
+        $dec['importedAt']       = $row['imported_at'];
+        $dec['lastSeenAt']       = $row['last_seen_at'];
+        $dec['expiresAt']        = $row['expires_at'];
+        $dec['isDemo']           = ($dec['dataOrigin'] === 'synthetic');
+        $listings[] = $dec;
     }
     tp_json([
         'totalCount' => count($listings),
@@ -135,7 +158,8 @@ if ($method === 'GET' && $apiPath === '/listings') {
     $page = tp_int($_GET, 'page', 1, 100000, 1);
     $pageSize = tp_int($_GET, 'pageSize', 1, 100, 28);
     $order = (string) preg_replace('/[^a-z_]/', '', (string) ($_GET['sort'] ?? 'default'));
-    if (!in_array($order, ['default', 'price_asc', 'price_desc', 'year_desc', 'recent', 'mileage_asc', 'featured'], true)) {
+    if (!in_array($order, ['default', 'price_asc', 'price_desc', 'year_desc', 'year_asc', 'recent',
+                           'updated', 'mileage_asc', 'mileage_desc', 'featured'], true)) {
         $order = 'default';
     }
     $f = tp_listing_filters($_GET);
@@ -165,7 +189,10 @@ if ($method === 'GET' && $apiPath === '/listings/recent') {
 
 /* —— listing detail (by id or slug) + related —— */
 if ($method === 'GET' && preg_match('#^/listings/(\d+)/related$#', $apiPath, $mm)) {
-    $st = $db->prepare("SELECT * FROM listings WHERE id = ? AND status='published'");
+    $st = $db->prepare("SELECT * FROM listings
+                         WHERE id = ? AND status='published'
+                           AND data_origin <> 'synthetic'
+                           AND availability NOT IN ('expired','withdrawn')");
     $st->execute([(int) $mm[1]]);
     $cur = $st->fetch();
     if (!$cur) {
@@ -175,7 +202,11 @@ if ($method === 'GET' && preg_match('#^/listings/(\d+)/related$#', $apiPath, $mm
     $mk  = $cur['manufacturer'];
     $md  = $cur['model'];
     $st = $db->prepare(
-        "SELECT l.* FROM listings l WHERE l.status='published' AND l.id <> ? AND (l.category = ? OR l.manufacturer = ? OR l.model = ?)
+        "SELECT l.* FROM listings l
+          WHERE l.status='published'
+            AND l.data_origin <> 'synthetic'
+            AND l.availability NOT IN ('expired','withdrawn')
+            AND l.id <> ? AND (l.category = ? OR l.manufacturer = ? OR l.model = ?)
          ORDER BY (l.manufacturer = ?) + (l.model = ?) + (l.category = ?) DESC, l.ord ASC, l.id ASC LIMIT ?"
     );
     $st->execute([(int) $cur['id'], $cat, $mk, $md, $mk, $md, $cat, tp_int($_GET, 'pageSize', 1, 30, 8)]);
@@ -185,8 +216,11 @@ if ($method === 'GET' && preg_match('#^/listings/(\d+)/related$#', $apiPath, $mm
 if ($method === 'GET' && preg_match('#^/listings/([^/]+)$#', $apiPath, $mm)) {
     $key = $mm[1];
     $byId = preg_match('/^\d+$/', $key) === 1;
-    $sql = $byId ? "SELECT * FROM listings WHERE id = ? AND status='published'"
-                 : "SELECT * FROM listings WHERE slug = ? AND status='published'";
+    $sql = $byId
+        ? "SELECT * FROM listings WHERE id = ? AND status='published'
+             AND data_origin <> 'synthetic' AND availability NOT IN ('expired','withdrawn')"
+        : "SELECT * FROM listings WHERE slug = ? AND status='published'
+             AND data_origin <> 'synthetic' AND availability NOT IN ('expired','withdrawn')";
     $st = $db->prepare($sql);
     $st->execute([$byId ? (int) $key : $key]);
     $row = $st->fetch();
@@ -200,7 +234,10 @@ if ($method === 'GET' && preg_match('#^/listings/([^/]+)$#', $apiPath, $mm)) {
 if ($method === 'GET' && $apiPath === '/sellers') {
     $sql = 'SELECT d.id, d.name, d.slug, d.phone, d.website, d.email_contact email, d.logo,
                    d.city, d.state, d.featured,
-                   (SELECT COUNT(*) FROM listings l WHERE l.seller_id = d.id AND l.status = \'published\') listing_count
+                   (SELECT COUNT(*) FROM listings l
+                     WHERE l.seller_id = d.id AND l.status = \'published\'
+                       AND l.data_origin <> \'synthetic\'
+                       AND l.availability NOT IN (\'expired\',\'withdrawn\')) listing_count
             FROM dealers d WHERE d.approved = 1
             ORDER BY d.featured DESC, d.name ASC';
     $st = $db->prepare($sql);
@@ -245,7 +282,9 @@ if ($method === 'GET' && $apiPath === '/sitemap.xml') {
     foreach (['', 'Semi-Trucks', 'Sleeper Trucks', 'Day Cabs', 'Class 8 Trucks', 'Commercial Trucks', 'Truck Tractors', 'Heavy Duty Trucks', 'Dump Trucks'] as $cat) {
         $urls[] = $base . '/trucks' . ($cat !== '' ? '/' . tp_slugify($cat) : '');
     }
-    $rows = $db->query("SELECT id, updated FROM listings WHERE status='published'");
+    $rows = $db->query("SELECT id, updated FROM listings
+                         WHERE status='published' AND data_origin <> 'synthetic'
+                           AND availability NOT IN ('expired','withdrawn')");
     $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
     $xml .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
     foreach ($urls as $u) {

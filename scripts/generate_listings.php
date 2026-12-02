@@ -1037,11 +1037,11 @@ $ins = $db->prepare(
     'INSERT INTO listings
         (id, slug, status, ord, data, title, category, manufacturer, model, year, price,
          condition_name, state_name, location, dealer, vin, updated,
-         isAT, isEF, isFeatured, isPremium)
+         isAT, isEF, isFeatured, isPremium, data_origin, source_authorized)
      VALUES
         (:id, :slug, :status, :ord, :data, :title, :category, :manufacturer, :model, :year, :price,
          :cond, :state, :location, :dealer, :vin, :updated,
-         :isAT, :isEF, :isFeatured, :isPremium)'
+         :isAT, :isEF, :isFeatured, :isPremium, \'synthetic\', 0)'
 );
 
 /* `slug` is NOT NULL UNIQUE since migration 002, but this generator predates
@@ -1112,40 +1112,9 @@ echo $err === null
     ? 'Regenerated ' . TP_PUBLIC_DATA . "\n"
     : "ERR: $err\n";
 
-/* Keep data/tp_data.json in sync so a future `php admin/inc/seed.php`
- * (which TRUNCATEs and re-imports) does not drop these rows. */
-$mirror = TP_PROJECT_DIR . '/data/tp_data.json';
-if (is_file($mirror)) {
-    $tp = json_decode((string) file_get_contents($mirror), true);
-    if (is_array($tp) && isset($tp['listings']) && is_array($tp['listings'])) {
-        /* Under --replace the mirror still holds the previous batch; drop any
-         * row in the generated range so the file matches the database. */
-        if ($opts['replace']) {
-            $tp['listings'] = array_values(array_filter(
-                $tp['listings'],
-                static fn($l) => (int) ($l['id'] ?? 0) < GEN_ID_BASE
-            ));
-        }
-        $have = [];
-        foreach ($tp['listings'] as $l) {
-            $have[(int) ($l['id'] ?? 0)] = true;
-        }
-        $added = 0;
-        foreach ($rows as $r) {
-            if (isset($have[$r['id']])) {
-                continue;
-            }
-            $tp['listings'][] = $r;
-            $added++;
-        }
-        $tp['totalCount'] = count($tp['listings']);
-        file_put_contents(
-            $mirror,
-            json_encode($tp, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n",
-            LOCK_EX
-        );
-        echo "Appended $added rows to data/tp_data.json (totalCount {$tp['totalCount']}).\n";
-    } else {
-        echo "WARN: could not parse data/tp_data.json - skipped mirror update.\n";
-    }
-}
+/* regen_public_data() deliberately exports only non-synthetic, available rows,
+ * so these generated demo listings stay in MySQL for admin auditing but never
+ * reach js/data.js or data/tp_data.json. Do not append them to the mirror by
+ * hand: seed.php would then treat demo inventory as real stock on a fresh
+ * install. */
+echo "Generated rows are tagged data_origin='synthetic' and excluded from the public dataset.\n";

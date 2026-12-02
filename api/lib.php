@@ -382,6 +382,19 @@ function tp_listing_out(array $row, bool $admin = false, ?PDO $db = null): ?arra
     $out['status'] = (string) $row['status'];
     $out['sellerId'] = $row['seller_id'] !== null ? (int) $row['seller_id'] : null;
 
+    /* Provenance is part of the public record. Returning it lets the detail
+     * page show where a listing came from and whether reuse is authorized
+     * without inventing a label. */
+    $out['dataOrigin']      = (string) ($row['data_origin'] ?? 'unknown');
+    $out['sourceName']      = (string) ($row['source_name'] ?? '');
+    $out['sourceUrl']       = (string) ($row['source_url'] ?? '');
+    $out['sourceAuthorized'] = (bool) ($row['source_authorized'] ?? false);
+    $out['availability']    = (string) ($row['availability'] ?? 'available');
+    $out['importedAt']      = $row['imported_at'] ?? null;
+    $out['lastSeenAt']      = $row['last_seen_at'] ?? null;
+    $out['expiresAt']       = $row['expires_at'] ?? null;
+    $out['isDemo']          = ($out['dataOrigin'] === 'synthetic');
+
     $sellerRow = null;
     if ($out['sellerId'] !== null) {
         $st = $db->prepare('SELECT id, name, slug, phone, website, email_contact, city, state, approved FROM dealers WHERE id = ?');
@@ -420,6 +433,14 @@ function tp_listing_out(array $row, bool $admin = false, ?PDO $db = null): ?arra
             'isFeatured'   => $row['isFeatured'] !== null ? (bool) $row['isFeatured'] : null,
             'isPremium'    => $row['isPremium'] !== null ? (bool) $row['isPremium'] : null,
             'is_sold'      => (bool) $row['is_sold'],
+            'data_origin'  => (string) ($row['data_origin'] ?? 'unknown'),
+            'source_name'  => (string) ($row['source_name'] ?? ''),
+            'source_url'   => (string) ($row['source_url'] ?? ''),
+            'source_authorized' => (bool) ($row['source_authorized'] ?? false),
+            'availability' => (string) ($row['availability'] ?? 'available'),
+            'imported_at'  => $row['imported_at'] ?? null,
+            'last_seen_at' => $row['last_seen_at'] ?? null,
+            'expires_at'   => $row['expires_at'] ?? null,
             'approved_at'  => $row['approved_at'],
             'reviewed_by'  => $row['reviewed_by'] !== null ? (int) $row['reviewed_by'] : null,
             'created_at'   => $row['created_at'],
@@ -436,9 +457,10 @@ function tp_listing_filters(array $q, ?array $sellerFilter = null): array
     if (isset($q['q']) && trim((string) $q['q']) !== '') {
         $f['q'] = mb_substr(trim((string) $q['q']), 0, 120);
     }
-    foreach (['category', 'year', 'condition', 'state', 'transmission', 'fuel_type', 'drive'] as $k) {
+    foreach (['category', 'year', 'condition', 'state', 'transmission', 'fuel_type', 'drive',
+              'engine', 'axle', 'color', 'location', 'dealer', 'vin', 'availability'] as $k) {
         if (isset($q[$k]) && trim((string) $q[$k]) !== '') {
-            $f[$k] = mb_substr(trim((string) $q[$k]), 0, 120);
+            $f[$k] = mb_substr(trim((string) $q[$k]), 0, 160);
         }
     }
     if (isset($q['make']) && trim((string) $q['make']) !== '') {
@@ -453,7 +475,8 @@ function tp_listing_filters(array $q, ?array $sellerFilter = null): array
             $f[$k] = $v;
         }
     }
-    foreach (['mileage_min', 'mileage_max', 'hp_min', 'hp_max', 'hours_min', 'hours_max'] as $k) {
+    foreach (['mileage_min', 'mileage_max', 'hp_min', 'hp_max', 'hours_min', 'hours_max',
+              'year_min', 'year_max'] as $k) {
         if (isset($q[$k]) && $q[$k] !== '' && is_numeric($q[$k])) {
             $f[$k] = (int) $q[$k];
         }
@@ -461,6 +484,61 @@ function tp_listing_filters(array $q, ?array $sellerFilter = null): array
     foreach (['featured', 'premium', 'at', 'ef', 'sold'] as $k) {
         if (isset($q[$k])) {
             $f[$k] = in_array((string) $q[$k], ['1', 'true', 'yes', 'on'], true) ? 1 : 0;
+        }
+    }
+    if (isset($q['sale_type']) && in_array((string) $q['sale_type'], ['sale', 'rent'], true)) {
+        $f['sale_type'] = (string) $q['sale_type'];
+    }
+    if (isset($q['authorized']) && in_array((string) $q['authorized'], ['1', '0'], true)) {
+        $f['authorized'] = (int) $q['authorized'];
+    }
+    if (isset($q['ids']) && trim((string) $q['ids']) !== '') {
+        $ids = [];
+        foreach (explode(',', (string) $q['ids']) as $id) {
+            $id = (int) trim($id);
+            if ($id > 0) {
+                $ids[$id] = $id;
+            }
+        }
+        if ($ids) {
+            $f['ids'] = array_values($ids);
+        }
+    }
+    /* Faceted spec filters arrive as a JSON object so an arbitrary number of
+     * spec dimensions can be combined without inventing one query parameter
+     * per column. Values are still bound as parameters below. */
+    foreach (['specs', 'ranges'] as $jsonKey) {
+        if (!isset($q[$jsonKey]) || !is_string($q[$jsonKey]) || trim($q[$jsonKey]) === '') {
+            continue;
+        }
+        $decoded = json_decode((string) $q[$jsonKey], true);
+        if (!is_array($decoded)) {
+            continue;
+        }
+        $clean = [];
+        foreach ($decoded as $key => $value) {
+            $key = mb_substr(trim((string) $key), 0, 80);
+            if ($key === '') {
+                continue;
+            }
+            if ($jsonKey === 'specs') {
+                $value = mb_substr(trim((string) $value), 0, 160);
+                if ($value !== '') {
+                    $clean[$key] = $value;
+                }
+                continue;
+            }
+            if (!is_array($value)) {
+                continue;
+            }
+            $min = isset($value['min']) && is_numeric($value['min']) ? (float) $value['min'] : null;
+            $max = isset($value['max']) && is_numeric($value['max']) ? (float) $value['max'] : null;
+            if ($min !== null || $max !== null) {
+                $clean[$key] = ['min' => $min, 'max' => $max];
+            }
+        }
+        if ($clean) {
+            $f[$jsonKey] = $clean;
         }
     }
     if ($sellerFilter !== null) {
@@ -478,7 +556,15 @@ function tp_listing_filters(array $q, ?array $sellerFilter = null): array
 function tp_listings_query(array $f, int $page, int $pageSize, string $order = 'default'): array
 {
     $db = tp_db();
-    $where = ["l.status = 'published'"];
+    /* Generated demo rows are never part of the public marketplace. They were
+     * useful for layout work, but their VINs, prices, and specs were invented,
+     * so serving them as real inventory would be misleading. Legacy captures
+     * remain visible until they can be replaced by an authorized feed. */
+    $where = [
+        "l.status = 'published'",
+        "l.data_origin <> 'synthetic'",
+        "l.availability NOT IN ('expired', 'withdrawn')",
+    ];
     $params = [];
 
     if (isset($f['q'])) {
@@ -494,21 +580,58 @@ function tp_listings_query(array $f, int $page, int $pageSize, string $order = '
         $params[] = $like;
         $params[] = $like;
     }
-    foreach (['category' => 'l.category', 'year' => 'l.year', 'condition' => 'l.condition_name',
+    foreach (['year' => 'l.year', 'condition' => 'l.condition_name',
               'state' => 'l.state_name', 'transmission' => 'l.transmission',
-              'fuel_type' => 'l.fuel_type', 'drive' => 'l.drive'] as $k => $col) {
+              'fuel_type' => 'l.fuel_type', 'drive' => 'l.drive',
+              'engine' => 'l.engine', 'axle' => 'l.axle',
+              'color' => 'l.color', 'dealer' => 'l.dealer',
+              'vin' => 'l.vin', 'availability' => 'l.availability'] as $k => $col) {
         if (isset($f[$k])) {
             $where[] = "$col = ?";
             $params[] = $f[$k];
         }
+    }
+    if (isset($f['category'])) {
+        /* The navigation has two broad groups that are not literal category
+         * names. Keep those scopes database-backed instead of silently
+         * returning zero rows. */
+        $cat = (string) $f['category'];
+        if ($cat === 'Trucks' || $cat === 'Truck') {
+            $where[] = "LOWER(l.category) NOT LIKE '%trailer%'";
+        } elseif ($cat === 'Trailers' || $cat === 'Trailer') {
+            $where[] = "LOWER(l.category) LIKE '%trailer%'";
+        } else {
+            $where[] = 'l.category = ?';
+            $params[] = $cat;
+        }
+    }
+    if (isset($f['location'])) {
+        $where[] = 'l.location LIKE ?';
+        $params[] = '%' . $f['location'] . '%';
     }
     if (isset($f['make'])) {
         $where[] = 'l.manufacturer = ?';
         $params[] = $f['make'];
     }
     if (isset($f['model'])) {
-        $where[] = 'l.model = ?';
-        $params[] = $f['model'];
+        /* Family URLs such as CASCADIA should still match CASCADIA 116/125;
+         * an exact model is also covered by the prefix predicate. */
+        $where[] = 'l.model LIKE ?';
+        $params[] = str_replace(['%', '_'], ['\\%', '\\_'], (string) $f['model']) . '%';
+    }
+    if (isset($f['ids']) && $f['ids']) {
+        $where[] = 'l.id IN (' . implode(',', array_fill(0, count($f['ids']), '?')) . ')';
+        foreach ($f['ids'] as $id) {
+            $params[] = $id;
+        }
+    }
+    if (isset($f['authorized'])) {
+        $where[] = 'l.source_authorized = ?';
+        $params[] = $f['authorized'];
+    }
+    if (isset($f['sale_type'])) {
+        $where[] = "JSON_UNQUOTE(JSON_EXTRACT(l.data, '$.saleType')) = ?";
+        $params[] = $f['sale_type'];
     }
     $numeric = [
         'price_min'   => ['l.price >= ?', 'price'],
@@ -519,11 +642,64 @@ function tp_listings_query(array $f, int $page, int $pageSize, string $order = '
         'hp_max'      => ['l.horsepower <= ?', 'horsepower'],
         'hours_min'   => ['l.hours >= ?', 'hours'],
         'hours_max'   => ['l.hours <= ?', 'hours'],
+        'year_min'    => ['CAST(NULLIF(l.year, \'\') AS UNSIGNED) >= ?', 'year'],
+        'year_max'    => ['CAST(NULLIF(l.year, \'\') AS UNSIGNED) <= ?', 'year'],
     ];
     foreach ($numeric as $k => [$sql]) {
         if (isset($f[$k])) {
             $where[] = $sql;
             $params[] = $f[$k];
+        }
+    }
+
+    /* Arbitrary exact spec facets ("Sleeper Type", "Suspension", ...). The
+     * canonical JSON blob is the source of truth, and the incoming key/value
+     * are bound so a crafted facet name cannot change the SQL. */
+    if (!empty($f['specs']) && is_array($f['specs'])) {
+        foreach ($f['specs'] as $key => $value) {
+            $path = '$.specs.' . json_encode((string) $key, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            $where[] = 'JSON_UNQUOTE(JSON_EXTRACT(l.data, ?)) = ?';
+            $params[] = $path;
+            $params[] = (string) $value;
+        }
+    }
+    if (!empty($f['ranges']) && is_array($f['ranges'])) {
+        $directRanges = [
+            'price'      => 'l.price',
+            'mileage'    => 'l.mileage',
+            'Mileage'    => 'l.mileage',
+            'horsepower' => 'l.horsepower',
+            'Horsepower' => 'l.horsepower',
+            'hours'      => 'l.hours',
+            'Hours'      => 'l.hours',
+        ];
+        foreach ($f['ranges'] as $key => $range) {
+            if (!is_array($range)) {
+                continue;
+            }
+            $col = $directRanges[$key] ?? null;
+            if ($col !== null) {
+                if (isset($range['min'])) {
+                    $where[] = "$col >= ?";
+                    $params[] = $range['min'];
+                }
+                if (isset($range['max'])) {
+                    $where[] = "$col <= ?";
+                    $params[] = $range['max'];
+                }
+                continue;
+            }
+            $path = '$.specs.' . json_encode((string) $key, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            if (isset($range['min'])) {
+                $where[] = 'CAST(JSON_UNQUOTE(JSON_EXTRACT(l.data, ?)) AS DECIMAL(14,2)) >= ?';
+                $params[] = $path;
+                $params[] = $range['min'];
+            }
+            if (isset($range['max'])) {
+                $where[] = 'CAST(JSON_UNQUOTE(JSON_EXTRACT(l.data, ?)) AS DECIMAL(14,2)) <= ?';
+                $params[] = $path;
+                $params[] = $range['max'];
+            }
         }
     }
     foreach (['featured' => 'l.isFeatured', 'premium' => 'l.isPremium', 'at' => 'l.isAT', 'ef' => 'l.isEF'] as $k => $col) {
@@ -542,19 +718,28 @@ function tp_listings_query(array $f, int $page, int $pageSize, string $order = '
     $whereSql = implode(' AND ', $where);
     switch ($order) {
         case 'price_asc':
-            $orderSql = 'l.price ASC, l.id ASC';
+            $orderSql = 'l.price IS NULL, l.price ASC, l.id ASC';
             break;
         case 'price_desc':
-            $orderSql = 'l.price DESC, l.id ASC';
+            $orderSql = 'l.price IS NULL, l.price DESC, l.id ASC';
             break;
         case 'year_desc':
-            $orderSql = 'l.year DESC, l.id ASC';
+            $orderSql = "l.year = '', l.year DESC, l.id ASC";
+            break;
+        case 'year_asc':
+            $orderSql = "l.year = '', l.year ASC, l.id ASC";
             break;
         case 'recent':
             $orderSql = 'l.created_at DESC, l.id DESC';
             break;
+        case 'updated':
+            $orderSql = 'l.updated_at DESC, l.id DESC';
+            break;
         case 'mileage_asc':
-            $orderSql = 'l.mileage ASC, l.id ASC';
+            $orderSql = 'l.mileage IS NULL, l.mileage ASC, l.id ASC';
+            break;
+        case 'mileage_desc':
+            $orderSql = 'l.mileage IS NULL, l.mileage DESC, l.id ASC';
             break;
         case 'featured':
             $orderSql = 'l.isFeatured DESC, l.ord ASC, l.id ASC';
@@ -585,23 +770,26 @@ function tp_meta(): array
 {
     $db = tp_db();
     $cats = [];
-    foreach ($db->query("SELECT category, COUNT(*) c FROM listings WHERE status='published' GROUP BY category ORDER BY c DESC") as $r) {
+    $public = "status='published' AND data_origin <> 'synthetic' AND availability NOT IN ('expired','withdrawn')";
+    foreach ($db->query("SELECT category, COUNT(*) c FROM listings WHERE $public GROUP BY category ORDER BY c DESC") as $r) {
         $cats[] = ['name' => $r['category'], 'count' => (int) $r['c']];
     }
     $makes = [];
-    foreach ($db->query("SELECT manufacturer name, COUNT(*) c FROM listings WHERE status='published' GROUP BY manufacturer ORDER BY c DESC") as $r) {
+    foreach ($db->query("SELECT manufacturer name, COUNT(*) c FROM listings WHERE $public GROUP BY manufacturer ORDER BY c DESC") as $r) {
         $makes[] = ['name' => $r['name'], 'count' => (int) $r['c']];
     }
     $models = [];
-    foreach ($db->query("SELECT manufacturer, model, COUNT(*) c FROM listings WHERE status='published' GROUP BY manufacturer, model ORDER BY c DESC") as $r) {
+    foreach ($db->query("SELECT manufacturer, model, COUNT(*) c FROM listings WHERE $public GROUP BY manufacturer, model ORDER BY c DESC") as $r) {
         $models[] = ['make' => $r['manufacturer'], 'model' => $r['model'], 'count' => (int) $r['c']];
     }
     $states = [];
-    foreach ($db->query("SELECT state_name, COUNT(*) c FROM listings WHERE status='published' AND state_name<>'' GROUP BY state_name ORDER BY c DESC") as $r) {
+    foreach ($db->query("SELECT state_name, COUNT(*) c FROM listings WHERE $public AND state_name<>'' GROUP BY state_name ORDER BY c DESC") as $r) {
         $states[] = ['name' => $r['state_name'], 'count' => (int) $r['c']];
     }
     return [
-        'totalCount' => (int) $db->query("SELECT COUNT(*) FROM listings WHERE status='published'")->fetchColumn(),
+        'totalCount' => (int) $db->query("SELECT COUNT(*) FROM listings WHERE $public")->fetchColumn(),
+        'authorizedCount' => (int) $db->query("SELECT COUNT(*) FROM listings WHERE $public AND source_authorized = 1")->fetchColumn(),
+        'targetCount' => 5000,
         'categories' => $cats,
         'makes'      => $makes,
         'models'     => $models,

@@ -77,12 +77,20 @@ check('all required tables exist', $missing === [], $missing ? 'missing: ' . imp
 /* -------------------------------------------------------------- listings */
 echo "\nListings\n";
 
-$dbCount = (int) $pdo->query('SELECT COUNT(*) FROM listings')->fetchColumn();
-$mirrorPath = TP_PROJECT_DIR . '/data/tp_data.json';
+/* The public dataset intentionally excludes generated demo rows, expired
+ * inventory, and withdrawn listings. Compare against that same scope so a
+ * healthy deployment is not reported as a mismatch merely because the admin
+ * database still holds quarantined rows. */
+$publicWhere = "status = 'published'
+                  AND data_origin <> 'synthetic'
+                  AND availability NOT IN ('expired','withdrawn')";
+$dbCount = (int) $pdo->query("SELECT COUNT(*) FROM listings WHERE $publicWhere")->fetchColumn();
+$dbTotal = (int) $pdo->query('SELECT COUNT(*) FROM listings')->fetchColumn();
+$mirrorPath = TP_DATA_MIRROR;
 $mirror = is_file($mirrorPath) ? json_decode((string) file_get_contents($mirrorPath), true) : null;
 $mirrorCount = is_array($mirror) ? (int) ($mirror['totalCount'] ?? 0) : 0;
-check('database has listings', $dbCount > 0, "{$dbCount} rows");
-check('data/tp_data.json matches the row count', $mirrorCount === $dbCount, "mirror={$mirrorCount} db={$dbCount}");
+check('database has listings', $dbTotal > 0, "{$dbTotal} total, {$dbCount} public");
+check('data/tp_data.json matches the public row count', $mirrorCount === $dbCount, "mirror={$mirrorCount} public={$dbCount}");
 
 $public = TP_PUBLIC_DATA;
 $advertised = 0;
@@ -94,7 +102,19 @@ if (is_file($public)) {
     }
 }
 check('js/data.js is present and parseable', $advertised > 0, "advertises {$advertised}");
-check('js/data.js agrees with the database', $advertised === $dbCount, "data.js={$advertised} db={$dbCount}");
+check('js/data.js agrees with the public database count', $advertised === $dbCount, "data.js={$advertised} public={$dbCount}");
+
+/* Demo inventory must never leak into the served bundle even if the database
+ * still holds those rows for admin review. */
+$syntheticInPublic = 0;
+if (isset($decoded) && is_array($decoded['listings'] ?? null)) {
+    foreach ($decoded['listings'] as $l) {
+        if (($l['dataOrigin'] ?? $l['data_origin'] ?? '') === 'synthetic') {
+            $syntheticInPublic++;
+        }
+    }
+}
+check('no generated demo listings in js/data.js', $syntheticInPublic === 0, "{$syntheticInPublic} found");
 
 /* RFC 2606 reserves .example/.test/.invalid/.localhost, so a seller link built
  * on one can never resolve. Shipping one hands the user a dead link for the
@@ -135,7 +155,7 @@ check(
 /* A truncated mirror is the failure that silently blanks the public site, so
  * check the two really line up rather than just comparing counts. */
 if ($mirrorCount > 0) {
-    $rows = $pdo->query('SELECT data FROM listings ORDER BY ord, id')->fetchAll(PDO::FETCH_COLUMN);
+    $rows = $pdo->query("SELECT data FROM listings WHERE $publicWhere ORDER BY ord, id")->fetchAll(PDO::FETCH_COLUMN);
     $diffs = 0;
     foreach ($rows as $i => $blob) {
         $expected = json_decode((string) $blob, true);
@@ -184,7 +204,9 @@ if (preg_match_all('#https?://(?:localhost|127\.0\.0\.1)(?::\d+)?[^"\'\s)]*#', $
 }
 check('no localhost references in served HTML', $leaks === [], $leaks ? implode(', ', array_slice($leaks, 0, 5)) : 'clean');
 
-foreach (['/trucks/day-cab-trucks', '/listing/270000001', '/dealers', '/login', '/search?q=freightliner'] as $route) {
+$sampleId = $pdo->query("SELECT id FROM listings WHERE $publicWhere ORDER BY id LIMIT 1")->fetchColumn();
+$sampleRoute = $sampleId !== false ? '/listing/' . (int) $sampleId : '/search';
+foreach (['/trucks/day-cab-trucks', $sampleRoute, '/dealers', '/login', '/contact', '/search?q=freightliner'] as $route) {
     [$s] = http_get($base . $route, false);
     check("route {$route}", $s === 200, "HTTP {$s}");
 }

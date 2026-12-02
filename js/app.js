@@ -363,7 +363,7 @@
       "sell", "financing", "advertising", "dealers", "watch-list", "values",
       "shipping", "market-reports", "hosted-websites", "want-to-buy",
       "email-signup", "brands", "legal", "returns", "subscriptions", "alerts",
-      "dealer-portal", "sitemap",
+      "dealer-portal", "sitemap", "contact",
     ]);
 
     /* Virtual (zero-inventory) categories — Dismantled / Components / Parts
@@ -1215,6 +1215,32 @@
       return "";
     }
 
+    /* Legacy captures are real records but their source has not been verified
+     * or authorized for reuse. Say so instead of presenting them as our own
+     * inventory. Authorized feed rows get no badge. */
+    function isUnverified(L) {
+      if (!L || L.sourceAuthorized) return false;
+      return L.dataOrigin === "legacy_unverified" || L.dataOrigin === "unknown";
+    }
+
+    function provenanceBadge(L) {
+      if (!isUnverified(L)) return "";
+      return `<span class="provenance-badge" title="Legacy capture: source not verified">Unverified source</span>`;
+    }
+
+    function provenanceNotice(L) {
+      if (!isUnverified(L)) return "";
+      const source = L.sourceName
+        ? `<span class="provenance-source">Source: ${esc(L.sourceName)}</span>`
+        : "";
+      return `<div class="provenance-notice" role="note">
+        <strong>Unverified source.</strong> This listing was captured from a third-party source and is not an authorized marketplace listing.
+        ${source}
+        Confirm availability and details with <a href="tel:+19134897118">+1 913-489-7118</a>
+        or <a href="mailto:c9919145@gmail.com">c9919145@gmail.com</a>.
+      </div>`;
+    }
+
     function lotHtml(L) {
       if (L.lotNumber == null || L.lotNumber === "") return "";
       const at = !!L.isAT;
@@ -1263,6 +1289,7 @@
               L.title
             )} <p class="listing-category">${esc(L.category)}</p></a>
           </h2>
+          ${provenanceBadge(L)}
         </div>
       </div>
       <div class="options-popper-container">
@@ -1965,6 +1992,7 @@
         alerts: ["Email Alerts", "Alerts | TruckPaper.com"],
         "dealer-portal": ["Dealer Portal", "Dealer Portal | TruckPaper.com"],
         sitemap: ["Sitemap", "Sitemap | TruckPaper.com"],
+        contact: ["Contact Us", "Contact Us | TruckPaper.com"],
       };
       return m[st.view] || ["TruckPaper.com", "TruckPaper.com"];
     }
@@ -2180,6 +2208,7 @@
         ["/brands", "Global Brands"],
         ["/subscriptions", "Subscriptions"],
         ["/dealer-portal", "Dealer Portal"],
+        ["/contact", "Contact Us"],
         ["/returns", "Returns and Refunds"],
         ["/legal", "Legal Notices"],
         ["/login", "Member Login"],
@@ -2286,7 +2315,7 @@
         <div class="info-cta-row">
           <a class="template-branded-button view-listing-details-link" href="http://truckpaper.com/info/advertising" target="_blank" rel="noopener">Advertising Details</a>
         </div>
-        <p class="info-note">Call <strong>800-247-4868</strong> or <a href="mailto:c9919145@gmail.com">email</a> to talk to a representative.</p>
+        <p class="info-note">Call <strong><a href="tel:+19134897118">+1 913-489-7118</a></strong> or <a href="mailto:c9919145@gmail.com">email</a> to talk to a representative.</p>
       </div>`;
     }
 
@@ -2302,7 +2331,7 @@
         <div class="info-cta-row">
           <a class="template-branded-button view-listing-details-link" href="https://www.truckpaper.com/blog/" target="_blank" rel="noopener">See How It Works</a>
         </div>
-        <p class="info-note">Sales: <strong>800-247-4868</strong> · <a href="mailto:c9919145@gmail.com">Email Us</a></p>
+        <p class="info-note">Sales: <strong><a href="tel:+19134897118">+1 913-489-7118</a></strong> · <a href="mailto:c9919145@gmail.com">Email Us</a></p>
       </div>`;
     }
 
@@ -2395,6 +2424,22 @@
       </div>`;
     }
 
+    function contactPageHtml() {
+      return `<div class="info-page">
+        <h2>Contact TruckPaper.com</h2>
+        <p>Questions about a listing, an inquiry, or the marketplace? Reach the marketplace team directly:</p>
+        <ul class="info-list">
+          <li><strong>Phone:</strong> <a href="tel:+19134897118">+1 913-489-7118</a></li>
+          <li><strong>Email:</strong> <a href="mailto:c9919145@gmail.com">c9919145@gmail.com</a></li>
+        </ul>
+        <p class="info-note">Marketplace inquiries are handled by this site, separately from the third-party seller’s own contact details. Include the listing title or ID so we can route your question to the right seller.</p>
+        <div class="info-cta-row">
+          <a class="template-branded-button" href="tel:+19134897118">Call +1 913-489-7118</a>
+          <a class="template-branded-button-view" href="mailto:c9919145@gmail.com">Email c9919145@gmail.com</a>
+        </div>
+      </div>`;
+    }
+
     function legalPageHtml() {
       return `<div class="info-page legal-page">
         <h2 id="notices">Legal Notices &amp; Accessibility</h2>
@@ -2408,7 +2453,7 @@
         <h2 id="ca-privacy">California Privacy Policy and Rights</h2>
         <p>Because this demo does not collect, sell, or share personal information, California residents' rights under the
         CCPA/CPRA (access, deletion, correction, and opt-out of sale/sharing) are trivially satisfied. For the production
-        TruckPaper service, contact Sandhills Global at 913-489-7118.</p>
+        TruckPaper service, contact Sandhills Global at <a href="tel:+19134897118">+1 913-489-7118</a>.</p>
         <h2 id="choices">Your Privacy Choices</h2>
         <p>To opt out of any future data sharing for the demo, <a href="mailto:c9919145@gmail.com">email our privacy inbox</a>.</p>
         <h2 id="licenses">Financing Licenses &amp; Disclosures</h2>
@@ -2453,6 +2498,7 @@
         : st.view === "email-signup" ? emailSignupPageHtml()
         : st.view === "alerts" ? alertsPageHtml()
         : st.view === "returns" ? returnsPageHtml()
+        : st.view === "contact" ? contactPageHtml()
         : st.view === "legal" ? legalPageHtml()
         : `<div class="info-page"><h2>${esc(info[0])}</h2></div>`;
       root.innerHTML = html;
@@ -2648,6 +2694,7 @@
                 <div><span class="spec-label">Condition:</span> <span class="spec-value">${esc(L.condition || "")}</span></div>
                 <div><span class="spec-label">Updated:</span> <span class="spec-value">${esc(L.updated || "")}</span></div>
               </div>
+              ${provenanceNotice(L)}
               <div class="detail-actions">
                 <a data-route class="view-listing-details-link template-branded-button" href="${esc(
                   R.urlFor({ category: L.category })

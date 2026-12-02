@@ -42,6 +42,17 @@ CREATE TABLE IF NOT EXISTS listings (
   dealer        VARCHAR(200)  NOT NULL DEFAULT '',
   vin           VARCHAR(64)   NOT NULL DEFAULT '',
   updated       VARCHAR(80)   NOT NULL DEFAULT '',
+  -- Provenance: what a row is, where it came from, and whether reuse is allowed.
+  -- Rows that are not authorized never count toward the legitimate-listing goal.
+  data_origin       VARCHAR(24)  NOT NULL DEFAULT 'unknown',
+  source_name       VARCHAR(120) NOT NULL DEFAULT '',
+  source_url        VARCHAR(600) NOT NULL DEFAULT '',
+  source_authorized TINYINT(1)   NOT NULL DEFAULT 0,
+  availability      VARCHAR(20)  NOT NULL DEFAULT 'available',
+  imported_at       DATETIME NULL,
+  last_seen_at      DATETIME NULL,
+  expires_at        DATETIME NULL,
+  dedupe_hash       CHAR(40)     NOT NULL DEFAULT '',
   isAT          TINYINT NULL,
   isEF          TINYINT NULL,
   isFeatured    TINYINT NULL,
@@ -52,6 +63,61 @@ CREATE TABLE IF NOT EXISTS listings (
   INDEX idx_manufacturer (manufacturer),
   INDEX idx_title (title),
   INDEX idx_ord (ord)
+) ENGINE=InnoDB;
+
+-- Authorized data sources. The importer refuses rows unless the selected source
+-- is marked authorized and carries a license/feed reference.
+CREATE TABLE IF NOT EXISTS import_sources (
+  id                   INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name                 VARCHAR(160) NOT NULL,
+  slug                 VARCHAR(180) NOT NULL,
+  url                  VARCHAR(600) NOT NULL DEFAULT '',
+  authorization_status VARCHAR(24)  NOT NULL DEFAULT 'unavailable',
+  license_reference    VARCHAR(255) NOT NULL DEFAULT '',
+  notes                TEXT NULL,
+  active               TINYINT(1) NOT NULL DEFAULT 1,
+  created_at           TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at           TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY idx_source_slug (slug)
+) ENGINE=InnoDB;
+
+-- One row per import attempt (dry runs included) so the dashboard can show
+-- history, failures, and whether an import was authorized.
+CREATE TABLE IF NOT EXISTS import_runs (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  source_id        INT UNSIGNED NULL,
+  source_name      VARCHAR(160) NOT NULL DEFAULT '',
+  source_authorized TINYINT(1) NOT NULL DEFAULT 0,
+  file_name        VARCHAR(255) NOT NULL DEFAULT '',
+  file_hash        CHAR(64) NOT NULL DEFAULT '',
+  file_format      VARCHAR(12) NOT NULL DEFAULT '',
+  dry_run          TINYINT(1) NOT NULL DEFAULT 0,
+  status           VARCHAR(20) NOT NULL DEFAULT 'running',
+  total_rows       INT UNSIGNED NOT NULL DEFAULT 0,
+  imported         INT UNSIGNED NOT NULL DEFAULT 0,
+  updated          INT UNSIGNED NOT NULL DEFAULT 0,
+  skipped_duplicate INT UNSIGNED NOT NULL DEFAULT 0,
+  failed           INT UNSIGNED NOT NULL DEFAULT 0,
+  missing_fields   INT UNSIGNED NOT NULL DEFAULT 0,
+  notes            TEXT NULL,
+  started_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  finished_at      DATETIME NULL,
+  created_by       INT UNSIGNED NULL,
+  KEY idx_run_started (started_at),
+  KEY idx_run_status (status)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS import_errors (
+  id           BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  run_id       BIGINT UNSIGNED NOT NULL,
+  row_number   INT UNSIGNED NOT NULL DEFAULT 0,
+  external_id  VARCHAR(120) NOT NULL DEFAULT '',
+  field_name   VARCHAR(80) NOT NULL DEFAULT '',
+  message      VARCHAR(500) NOT NULL DEFAULT '',
+  raw_data     MEDIUMTEXT NULL,
+  created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_error_run (run_id),
+  CONSTRAINT fk_import_error_run FOREIGN KEY (run_id) REFERENCES import_runs(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS site_meta (

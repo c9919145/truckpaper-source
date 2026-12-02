@@ -35,6 +35,7 @@ $filter = $argv[1] ?? '';
 
 require __DIR__ . '/../admin/inc/config.php';
 require __DIR__ . '/../admin/inc/migrations.php';
+require __DIR__ . '/../admin/inc/importer.php';
 
 /* ---------------------------------------------------------------- */
 /* Harness plumbing                                                  */
@@ -304,8 +305,13 @@ register_shutdown_function(static function () use ($passFile): void {
  * js/data.js by pointing the output at a scratch file. */
 $publicDataFile = tempnam(sys_get_temp_dir(), 'tpdata');
 $env['TP_PUBLIC_DATA'] = $publicDataFile;
-register_shutdown_function(static function () use ($publicDataFile): void {
+/* Same protection for the seed mirror: regen writes both files, and the test
+ * database must never replace the committed data/tp_data.json. */
+$mirrorDataFile = tempnam(sys_get_temp_dir(), 'tpmirror');
+$env['TP_DATA_MIRROR'] = $mirrorDataFile;
+register_shutdown_function(static function () use ($publicDataFile, $mirrorDataFile): void {
     @unlink($publicDataFile);
+    @unlink($mirrorDataFile);
 });
 
 $descriptors = [0 => ['pipe', 'r'], 1 => ['file', sys_get_temp_dir() . '/tp_test_server.log', 'a'], 2 => ['file', sys_get_temp_dir() . '/tp_test_server.log', 'a']];
@@ -706,8 +712,192 @@ if ($filter === '' || str_contains('admin', $filter)) {
         $r = $a->get('/api/admin/audit');
         $events = array_column($r['body']['events'] ?? [], 'action');
         check('UI moderation wrote an audit event', in_array('listing.approve', $events, true), implode(',', $events));
+
+        /* Import dashboard is the operational surface for replacing demo rows
+         * with an authorized feed. It must render for an admin, explain the
+         * authorization gate, and serve the CSV template. */
+        $r = $a->get('/admin/imports.php');
+        check('admin imports page renders', $r['status'] === 200 && str_contains($r['raw'], 'Import management'));
+        check('imports page shows the 5,000 target', str_contains($r['raw'], '5,000'));
+        check('imports page explains the authorization gate', str_contains($r['raw'], 'authorized'));
+
+        $r = $a->get('/admin/imports.php?template=csv');
+        check('CSV import template downloads', $r['status'] === 200 && str_contains($r['raw'], 'title'));
+
+        $r = $a->get('/admin/dashboard.php');
+        check('dashboard shows authorized inventory progress', $r['status'] === 200 && str_contains($r['raw'], 'Authorized inventory progress'));
     }
     $a->close();
+}
+
+/* ---------------------------------------------------------------- */
+/* imports + provenance                                              */
+/* ---------------------------------------------------------------- */
+
+if ($filter === '' || str_contains('imports', $filter)) {
+    section('imports');
+
+    $row = [
+        'title'         => '2021 Kenworth T680 Import Test',
+        'category'      => 'Sleeper Trucks',
+        'manufacturer'  => 'Kenworth',
+        'model'         => 'T680',
+        'year'          => '2021',
+        'price'         => '89500',
+        'mileage'       => '412000',
+        'engine'        => 'PACCAR MX-13',
+        'horsepower'    => '455',
+        'transmission'  => 'Automated',
+        'fuel'          => 'Diesel',
+        'drive'         => '6x4',
+        'condition'     => 'Used',
+        'location'      => 'Wichita, Kansas',
+        'dealer'        => 'Import Test Dealer',
+        'vin'           => '1XKYDP9X9MJ123456',
+        'photos'        => 'https://cdn.example.com/import-test/1.jpg',
+        'source_url'    => 'https://feed.example.com/listings/1',
+    ];
+    $vin = $row['vin'];
+    $rowCount = static fn (): int => (int) $tdb
+        ->query('SELECT COUNT(*) FROM listings WHERE vin = ' . $tdb->quote($vin))
+        ->fetchColumn();
+    $runCount = static fn (): int => (int) $tdb->query('SELECT COUNT(*) FROM import_runs')->fetchColumn();
+
+    /* A real import without an authorized source and license reference must
+     * be refused before any row is written. */
+    $before = (int) $tdb->query('SELECT COUNT(*) FROM listings')->fetchColumn();
+    $res = tp_import_run($tdb, [
+        'rows'                => [$row],
+        'source_name'         => 'Unlicensed feed',
+        'source_authorized'   => false,
+        'license_reference'   => '',
+        'dry_run'             => false,
+    ]);
+    check('unauthorized real import is refused', $res['ok'] === false && str_contains($res['message'], 'refused'));
+    check('refused import writes no listing', (int) $tdb->query('SELECT COUNT(*) FROM listings')->fetchColumn() === $before);
+    check('refused import records no run', $runCount() === 0);
+
+    /* A dry run is allowed without authorization and must not persist. */
+    $res = tp_import_run($tdb, [
+        'rows'                => [$row],
+        'source_name'         => 'Unlicensed feed',
+        'source_authorized'   => false,
+        'license_reference'   => '',
+        'dry_run'             => true,
+    ]);
+    check('dry run validates without authorization', $res['ok'] === true && $res['imported'] === 1 && $res['total'] === 1);
+    check('dry run writes no listing', $rowCount() === 0);
+    check('dry run records no run', $runCount() === 0);
+
+    /* Authorized import persists provenance, normalized fields, images, and
+     * taxonomy, and closes the run record. */
+    $res = tp_import_run($tdb, [
+        'rows'                => [$row],
+        'source_name'         => 'Authorized test feed',
+        'source_authorized'   => true,
+        'license_reference'   => 'TEST-AGREEMENT-2026',
+        'data_origin'         => 'authorized_feed',
+        'file_name'           => 'test.csv',
+        'file_format'         => 'csv',
+        'dry_run'             => false,
+    ]);
+    check('authorized import writes the row', $res['ok'] === true && $res['imported'] === 1, (string) $res['message']);
+    check('authorized import returns a run id', ($res['runId'] ?? 0) > 0);
+
+    $got = $tdb->query('SELECT * FROM listings WHERE vin = ' . $tdb->quote($vin))->fetch();
+    check('import stores authorization provenance', $got && (int) $got['source_authorized'] === 1 && $got['data_origin'] === 'authorized_feed');
+    check('import stores normalized price/mileage/transmission',
+        $got && (float) $got['price'] === 89500.0 && (int) $got['mileage'] === 412000 && $got['transmission'] === 'Automated');
+    check('import stores the source url', $got && $got['source_url'] === $row['source_url']);
+
+    /* /catalog is what the SPA loads, and it bypasses tp_listing_out(). It must
+     * still carry provenance so the front end can label (or hide) a row. */
+    $r = $anon->get('/api/catalog');
+    $catalogRow = null;
+    foreach (($r['body']['listings'] ?? []) as $candidate) {
+        if ((string) ($candidate['vin'] ?? '') === $vin) {
+            $catalogRow = $candidate;
+            break;
+        }
+    }
+    check('catalog carries provenance fields',
+        $catalogRow !== null
+        && ($catalogRow['dataOrigin'] ?? '') === 'authorized_feed'
+        && ($catalogRow['sourceAuthorized'] ?? false) === true);
+
+    $imgCount = $got
+        ? (int) $tdb->query('SELECT COUNT(*) FROM listing_images WHERE listing_id = ' . (int) $got['id'])->fetchColumn()
+        : 0;
+    check('import stores photo rows', $imgCount >= 1);
+
+    $taxCount = (int) $tdb->query("SELECT COUNT(*) FROM makes WHERE name = 'Kenworth'")->fetchColumn();
+    check('import creates taxonomy rows', $taxCount >= 1);
+
+    $run = $tdb->query('SELECT * FROM import_runs ORDER BY id DESC LIMIT 1')->fetch();
+    check('import run is marked completed', $run && $run['status'] === 'completed' && (int) $run['imported'] === 1);
+
+    /* Re-importing the same record without --update is a duplicate, not a
+     * second listing. */
+    $res = tp_import_run($tdb, [
+        'rows'              => [$row],
+        'source_name'       => 'Authorized test feed',
+        'source_authorized' => true,
+        'license_reference' => 'TEST-AGREEMENT-2026',
+        'dry_run'           => false,
+    ]);
+    check('duplicate without update is skipped', $res['ok'] === true && $res['imported'] === 0 && $res['skipped'] === 1);
+    check('duplicate does not create a second row', $rowCount() === 1);
+
+    /* The update path refreshes the existing row instead of inserting. */
+    $changed = $row;
+    $changed['price'] = '79500';
+    $res = tp_import_run($tdb, [
+        'rows'              => [$changed],
+        'source_name'       => 'Authorized test feed',
+        'source_authorized' => true,
+        'license_reference' => 'TEST-AGREEMENT-2026',
+        'dry_run'           => false,
+        'update_existing'   => true,
+    ]);
+    check('update existing refreshes the same row', $res['updated'] === 1 && $rowCount() === 1);
+    $price = $tdb->query('SELECT price FROM listings WHERE vin = ' . $tdb->quote($vin))->fetchColumn();
+    check('update applies the changed price', (float) $price === 79500.0);
+
+    /* Missing required information is a failure with per-field detail, never
+     * an invented value. */
+    $res = tp_import_run($tdb, [
+        'rows'              => [['title' => 'Broken row']],
+        'source_name'       => 'Authorized test feed',
+        'source_authorized' => true,
+        'license_reference' => 'TEST-AGREEMENT-2026',
+        'dry_run'           => true,
+    ]);
+    check('row missing category/make fails validation', $res['failed'] === 1 && $res['missing'] >= 2);
+
+    $h = tp_import_health($tdb);
+    check('health counts the authorized import', $h['authorized'] >= 1 && $h['runCount'] >= 3);
+
+    /* A synthetic row is never public, even though it sits in the same table
+     * with status='published'. */
+    $tdb->prepare(
+        "INSERT INTO listings (id, slug, status, ord, data, title, category, manufacturer, model, year,
+                               data_origin, source_authorized, availability)
+         VALUES (270099999, 'synthetic-probe', 'published', 999, ?, '2022 Synthetic Probe',
+                 'Sleeper Trucks', 'Kenworth', 'T680', '2022', 'synthetic', 1, 'available')"
+    )->execute([json_encode([
+        'id' => 270099999, 'title' => '2022 Synthetic Probe', 'category' => 'Sleeper Trucks',
+        'manufacturer' => 'Kenworth', 'model' => 'T680', 'year' => '2022',
+    ])]);
+
+    $r = $anon->get('/api/listings?q=synthetic+probe');
+    check('synthetic rows are excluded from public search', ($r['body']['totalCount'] ?? -1) === 0);
+    $r = $anon->get('/api/listings/270099999');
+    check('synthetic detail returns 404', $r['status'] === 404);
+    $r = $anon->get('/api/catalog');
+    check('synthetic rows are excluded from /catalog', !in_array(270099999, array_column($r['body']['listings'] ?? [], 'id'), true));
+
+    $tdb->exec('DELETE FROM listings WHERE id = 270099999');
+    $tdb->exec('DELETE FROM listings WHERE vin = ' . $tdb->quote($vin));
 }
 
 /* ---------------------------------------------------------------- */

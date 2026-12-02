@@ -142,8 +142,15 @@ function listing_mirrors(array $l): array
 }
 
 /**
- * Rebuild js/data.js (window.TP_DATA) from MySQL. Returns null on success
- * or an error string on failure.
+ * Rebuild the public dataset from MySQL.
+ *
+ * Only published rows that are not generated demo inventory and are still
+ * available are exported. Synthetic rows stay in the database for admin
+ * auditing, but they must never be served as a dealer's real stock. Both
+ * js/data.js (what the browser loads) and data/tp_data.json (the seed source)
+ * are written from the same query so the two can never drift apart.
+ *
+ * Returns null on success or an error string on failure.
  */
 function regen_public_data(PDO $db): ?string
 {
@@ -161,11 +168,32 @@ function regen_public_data(PDO $db): ?string
     }
 
     $listings = [];
-    foreach ($db->query('SELECT data FROM listings ORDER BY ord ASC, id ASC') as $row) {
+    /* The static/Pages bundle bypasses the API, so it needs the same
+     * provenance fields the API adds in tp_listing_out(). Without them the
+     * front end cannot tell a legacy/unverified capture from an authorized
+     * feed listing. */
+    $sql = "SELECT data, data_origin, source_name, source_url, source_authorized,
+                   availability, imported_at, last_seen_at, expires_at
+             FROM listings
+             WHERE status = 'published'
+               AND data_origin <> 'synthetic'
+               AND availability NOT IN ('expired', 'withdrawn')
+             ORDER BY ord ASC, id ASC";
+    foreach ($db->query($sql) as $row) {
         $dec = json_decode($row['data'], true);
-        if (is_array($dec)) {
-            $listings[] = $dec;
+        if (!is_array($dec)) {
+            continue;
         }
+        $dec['dataOrigin']       = (string) $row['data_origin'];
+        $dec['sourceName']       = (string) $row['source_name'];
+        $dec['sourceUrl']        = (string) $row['source_url'];
+        $dec['sourceAuthorized'] = (bool) $row['source_authorized'];
+        $dec['availability']     = (string) $row['availability'];
+        $dec['importedAt']       = $row['imported_at'];
+        $dec['lastSeenAt']       = $row['last_seen_at'];
+        $dec['expiresAt']        = $row['expires_at'];
+        $dec['isDemo']           = ($dec['dataOrigin'] === 'synthetic');
+        $listings[] = $dec;
     }
 
     $payload = [
@@ -183,6 +211,21 @@ function regen_public_data(PDO $db): ?string
     if (file_put_contents(TP_PUBLIC_DATA, $out, LOCK_EX) === false) {
         return 'Could not write ' . TP_PUBLIC_DATA;
     }
+
+    /* The seed mirror is what admin/inc/seed.php loads on a fresh install.
+     * Write the same public-only payload so a reseed cannot reintroduce demo
+     * inventory or expired rows. */
+    $mirror = TP_DATA_MIRROR;
+    if (is_dir(dirname($mirror))
+        && file_put_contents(
+            $mirror,
+            json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n",
+            LOCK_EX
+        ) === false
+    ) {
+        return 'Could not write ' . $mirror;
+    }
+
     return null;
 }
 
@@ -206,6 +249,7 @@ function admin_header(string $title, string $active = ''): void
     $nav     = [
         'dashboard' => ['Dashboard', 'dashboard.php'],
         'listings'  => ['Listings', 'listings.php'],
+        'imports'   => ['Imports', 'imports.php'],
         'dealers'   => ['Dealers', 'dealers.php'],
         'reports'   => ['Reports', 'reports.php'],
         'audit'     => ['Audit', 'audit.php'],

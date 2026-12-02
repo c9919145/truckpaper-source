@@ -121,10 +121,14 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
   });
 
   await step('category route filters', async () => {
-    await go('/trucks/vans');
+    /* Use a category that the served dataset actually populates. The old
+     * synthetic demo rows covered Vans; real inventory does not, so a
+     * hard-coded Vans route would assert on empty data rather than on the
+     * routing/filtering behaviour this step is meant to cover. */
+    await go('/trucks/day-cab-trucks');
     const r = await ev(`({n:document.querySelectorAll('.listing-card-grid').length,h1:document.querySelector('h1')?.textContent.trim(),chips:document.querySelectorAll('.chip').length})`);
     if (!r.n) throw new Error('category returned no cards');
-    noErrs(); return `${r.n} vans, h1="${r.h1}", ${r.chips} chips`;
+    noErrs(); return `${r.n} day cabs, h1="${r.h1}", ${r.chips} chips`;
   });
 
   await step('make+model route filters', async () => {
@@ -241,7 +245,14 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
   await step('sale/rental toggles filter the inventory', async () => {
     await go('/');
     const tot = async () => (await ev(`document.querySelector('#results-count,#results-count-top')?.textContent.trim() || ''`));
-    const num = (t) => Number((t.match(/of\s+([\d,]+)/i) || [])[1]?.replace(/,/g, ''));
+    const num = (t) => {
+      const m = t.match(/of\s+([\d,]+)/i);
+      return m ? Number(m[1].replace(/,/g, '')) : null;
+    };
+    /* A feed may legitimately contain only sale inventory. Assert the toggle
+     * narrows to whatever the dataset actually holds instead of assuming a
+     * rental pool exists. */
+    const hasRent = await ev(`window.TP_DATA.listings.some(l => l.saleType === 'rent')`);
     const all = await tot();
     const rentClick = await ev(`(()=>{const b=document.querySelector('#rental-toggle');if(!b)return 'missing';b.click();return 'ok'})()`);
     if (rentClick !== 'ok') throw new Error('rental toggle missing');
@@ -251,10 +262,13 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
     if (saleClick !== 'ok') throw new Error('sale toggle missing');
     await wait(1200); await settle();
     const sale = await tot();
-    if (!num(all) || !num(rent) || !num(sale)) throw new Error(`counts unreadable: all="${all}" rent="${rent}" sale="${sale}"`);
+    if (num(all) == null || num(rent) == null || num(sale) == null) {
+      throw new Error(`counts unreadable: all="${all}" rent="${rent}" sale="${sale}"`);
+    }
     if (num(rent) >= num(all)) throw new Error(`rent count ${num(rent)} did not shrink below all ${num(all)}`);
     if (num(sale) !== num(all)) throw new Error(`sale count ${num(sale)} did not return to all ${num(all)}`);
-    noErrs(); return `all=${num(all)} rent=${num(rent)} sale=${num(sale)}`;
+    if (!hasRent && num(rent) !== 0) throw new Error(`dataset has no rentals but rent view reported ${num(rent)}`);
+    noErrs(); return `all=${num(all)} rent=${num(rent)} sale=${num(sale)}${hasRent ? '' : ' (no rental inventory in feed)'}`;
   });
 
   await step('login form validates and rejects bad creds', async () => {
@@ -287,7 +301,7 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
   await step('every static page renders its own title', async () => {
     const views = ['sell', 'financing', 'advertising', 'watch-list', 'values', 'shipping',
       'market-reports', 'hosted-websites', 'want-to-buy', 'email-signup', 'brands', 'legal',
-      'returns', 'subscriptions', 'alerts', 'dealer-portal', 'sitemap'];
+      'returns', 'subscriptions', 'alerts', 'dealer-portal', 'sitemap', 'contact'];
     const bad = [];
     for (const v of views) {
       await send('Page.navigate', { url: BASE + '/' + v });
@@ -302,7 +316,11 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
   });
 
   await step('detail deep link survives a hard reload', async () => {
-    await go('/listing/270000001');
+    /* Use an id from the served dataset; generated demo ids are intentionally
+     * absent from the public bundle. */
+    const id = await ev(`window.TP_DATA.listings[0]?.id`);
+    if (!id) throw new Error('no listing available for the deep-link check');
+    await go('/listing/' + id);
     await send('Page.reload', { ignoreCache: true }); await ready(); await wait(500);
     const r = await ev(`({path:location.pathname, title:document.querySelector('.detail-title')?.textContent.trim(), specs:document.querySelectorAll('.detail-specs tr').length})`);
     if (!r.title || !r.specs) throw new Error('detail lost its content after reload: ' + JSON.stringify(r));

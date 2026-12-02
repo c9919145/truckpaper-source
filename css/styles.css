@@ -1512,6 +1512,10 @@ img, svg, video, iframe, canvas { max-width: 100%; }
 .detail-title { font-size: 24px; margin: 6px 0 2px; }
 .detail-info .detail-meta { margin-top: 12px; font-size: 13px; }
 .detail-info .detail-meta div { padding: 3px 0; border-bottom: 1px solid #f0f0f0; display: flex; gap: 6px; }
+.provenance-badge { display: inline-block; margin-top: 6px; padding: 2px 7px; border: 1px solid #f0d98a; border-radius: 3px; background: #fff3cd; color: #7a5b00; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.provenance-notice { margin-top: 12px; padding: 10px 12px; border: 1px solid #f0d98a; border-radius: 6px; background: #fffbea; color: #5c4700; font-size: 13px; line-height: 1.45; }
+.provenance-notice a { color: #8a5a00; text-decoration: underline; }
+.provenance-source { display: block; margin-top: 4px; font-size: 12px; opacity: .85; }
 .detail-actions { margin-top: 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .detail-back { color: var(--tp-gray); font-size: 13px; }
 .detail-body { margin-top: 20px; border-top: 1px solid var(--tp-border); padding-top: 16px; }

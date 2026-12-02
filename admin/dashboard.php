@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/inc/bootstrap.php';
+require_once __DIR__ . '/inc/importer.php';
 require_login();
 
 $db = db();
@@ -31,6 +32,7 @@ $qPending    = (int) $db->query("SELECT COUNT(*) FROM listings WHERE status = 'p
 $qPublished  = (int) $db->query("SELECT COUNT(*) FROM listings WHERE status = 'published'")->fetchColumn();
 $qReports    = (int) $db->query("SELECT COUNT(*) FROM reports WHERE status = 'new'")->fetchColumn();
 $qDealers    = (int) $db->query('SELECT COUNT(*) FROM dealers')->fetchColumn();
+$import      = tp_import_health($db);
 
 $cats = $db->query(
     'SELECT category, COUNT(*) c FROM listings GROUP BY category ORDER BY c DESC, category LIMIT 12'
@@ -56,6 +58,28 @@ admin_header('Dashboard', 'dashboard');
     <div class="stat"><div class="n"><?= number_format($qWithPrice) ?></div><div class="l">With asking price</div></div>
     <div class="stat"><div class="n"><?= number_format($qDealers) ?></div><div class="l">Dealers</div></div>
     <div class="stat"><div class="n"><?= number_format($qReports) ?></div><div class="l">Open reports</div></div>
+</div>
+
+<div class="card">
+    <h2>Authorized inventory progress</h2>
+    <p class="sub" style="margin-top:0">
+        Only active rows with <code>source_authorized = 1</code> that are not generated demo data count toward the
+        <?= number_format($import['target']) ?>-listing goal. Generated demo rows are excluded from the public
+        marketplace. Unverified legacy captures are public only with a visible “Unverified source” label and never
+        count toward the goal.
+    </p>
+    <div style="background:#e5e7eb;border-radius:999px;height:16px;overflow:hidden;margin:10px 0">
+        <div style="width:<?= e((string) $import['progressPct']) ?>%;height:100%;background:<?= $import['authorized'] >= $import['target'] ? '#16a34a' : '#1d4ed8' ?>"></div>
+    </div>
+    <p class="sub" style="margin:0 0 12px">
+        <strong><?= number_format($import['authorized']) ?></strong> authorized of
+        <strong><?= number_format($import['target']) ?></strong> (<?= e((string) $import['progressPct']) ?>%).
+        <?= number_format($import['synthetic']) ?> demo row(s) are excluded from public search.
+        <?= number_format($import['legacyPublic']) ?> unverified legacy row(s) are visible but clearly labelled;
+        <?= number_format(max(0, $import['legacy'] - $import['legacyPublic'])) ?> archived duplicate(s) are hidden.
+    </p>
+    <a class="btn primary" href="imports.php">Manage imports</a>
+    <a class="btn" href="imports.php?template=csv">Download CSV template</a>
 </div>
 
 <?php if ($qPending > 0 || $qReports > 0): ?>
