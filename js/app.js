@@ -376,6 +376,15 @@
       "parts": "Parts",
     };
 
+    /* Broad inventory groups that are not single category names in the
+     * dataset. They keep the navigation labels ("Trucks For Sale",
+     * "Trailers For Sale") honest instead of resolving to one category or,
+     * worse, to an unknown make with zero results. */
+    const GROUP_CATS = {
+      trucks: "Trucks",
+      trailers: "Trailers",
+    };
+
     /* Present-metric: generator that walks listings and reports how many
      * non-empty values each spec key (and a few top-level fields) has. Used to
      * decide which faceted/range filters are backed by real data. */
@@ -449,8 +458,12 @@
         return st;
       }
 
+      /* /trucks has no second path segment (the "trucks" prefix is dropped),
+       * so it cannot resolve through GROUP_CATS like /trucks/trailers does.
+       * Treat it as the all-trucks group explicitly. */
       const rest = segs.filter((s) => s !== "trucks" && s !== "search");
-      const cat = rest[0] && catBySlug[rest[0]];
+      if (segs[0] === "trucks" && !rest.length) st.category = "Trucks";
+      const cat = rest[0] && (catBySlug[rest[0]] || GROUP_CATS[rest[0]]);
       const virtual = rest[0] && VIRTUAL_CATS[rest[0]];
       if (!cat && virtual) st.category = virtual;
       const make = rest[cat ? 1 : 0] && makeBySlug[rest[cat ? 1 : 0]];
@@ -466,11 +479,14 @@
       }
 
       const catQ = params.get("category");
-      if (catQ && catBySlug[catQ]) st.category = catBySlug[catQ];
+      if (catQ)
+        st.category = catBySlug[R.slugify(catQ)] || catBySlug[catQ] || catQ;
       const makeQ = params.get("make");
-      if (makeQ && makeBySlug[makeQ]) st.make = makeBySlug[makeQ];
+      if (makeQ)
+        st.make = makeBySlug[R.slugify(makeQ)] || makeBySlug[makeQ] || R.slugToUpper(makeQ);
       const modelQ = params.get("model");
-      if (modelQ && modelBySlug[modelQ]) st.model = modelBySlug[modelQ];
+      if (modelQ)
+        st.model = modelBySlug[R.slugify(modelQ)] || modelBySlug[modelQ] || R.slugToUpper(modelQ);
 
       st.keyword = params.get("q") || params.get("keyword") || params.get("search") || null;
       st.condition = params.get("condition") || null;
@@ -503,10 +519,32 @@
     }
 
     /* ---------- filtering ---------- */
+    /* True for the bare inventory landing view. TruckPaper's landing page is
+     * the Sleeper Trucks category (the static shell, title, breadcrumb and
+     * "About Sleeper Trucks" copy all say so), so this is the one place where
+     * an empty category means Sleeper Trucks rather than "all inventory".
+     * Any real search dimension opts out, so keyword/make/filter results are
+     * never silently narrowed to sleepers. */
+    function isDefaultScope(st) {
+      return (
+        !st.category && !st.make && !st.model && !st.keyword &&
+        !st.condition && !st.year && !st.state && !st.dealer &&
+        !Object.keys(st.specs || {}).length &&
+        !Object.keys(st.ranges || {}).length &&
+        st.pmin == null && st.pmax == null
+      );
+    }
+
     function getFiltered(st) {
       let items = data.listings.slice();
-      if (st.category)
+      if (st.category === "Trailers")
+        items = items.filter((L) => /trailer/i.test(L.category || ""));
+      else if (st.category === "Trucks")
+        items = items.filter((L) => !/trailer/i.test(L.category || ""));
+      else if (st.category)
         items = items.filter((L) => L.category === st.category);
+      else if (isDefaultScope(st))
+        items = items.filter((L) => L.category === "Sleeper Trucks");
       if (st.make) {
         const m = String(st.make).toUpperCase();
         items = items.filter((L) => (L.manufacturer || "").toUpperCase() === m);
@@ -615,6 +653,12 @@
       const catList = $("#category-menu-links");
       if (!catList) return;
       catList.innerHTML =
+        `<a class="cat-col-links" data-route href="${esc(
+          R.urlFor({ category: "Trucks" })
+        )}">All Trucks</a>
+         <a class="cat-col-links" data-route href="${esc(
+           R.urlFor({ category: "Trailers" })
+         )}">All Trailers</a>` +
         cats
           .map(
             (c) =>
@@ -644,6 +688,20 @@
       Condition: { key: "condition", opts: () => [...new Set(data.listings.map((L) => L.condition).filter(Boolean))] },
       State: { key: "state", opts: () => [...new Set(data.listings.map((L) => L.state).filter(Boolean))].sort() },
     };
+
+    /* The generated filter list is scraped from the reference page and does
+     * not carry a Model group. Model is nonetheless part of the search spec
+     * (and every model already has a real route), so expose it as a
+     * typeahead-backed text filter instead of dropping the dimension. */
+    const FILTER_NAMES = (() => {
+      const names = (data.filters || []).slice();
+      const clean = (n) => String(n).replace(" - Applied", "");
+      if (!names.some((n) => clean(n) === "Model")) {
+        const at = names.findIndex((n) => clean(n) === "Manufacturer");
+        names.splice(at === -1 ? 0 : at + 1, 0, "Model");
+      }
+      return names;
+    })();
 
     /* Facet (exact-value) filters backed by real spec data. A key whose
      * presence is zero falls through to the "no data yet" note instead. */
@@ -708,7 +766,8 @@
      * the "- Applied" tags live, instead of whatever was baked into data.filters
      * at generation time. */
     function isFilterLiveApplied(clean) {
-      if (clean === "Category") return currentState.category != null;
+      if (clean === "Category")
+        return currentState.category != null || isDefaultScope(currentState);
       if (clean === "Listing Type and Auction Results") return currentState.mode === "rent";
       if (clean === "Search Results By Date") return currentState.sort === "Recently Updated";
       if (clean === "VIN #") return !!(currentState.specs && currentState.specs["VIN"]);
@@ -737,7 +796,7 @@
 
       const specoptById = {}; // filter name -> {key, opts}
 
-      filterList.innerHTML = data.filters
+      filterList.innerHTML = FILTER_NAMES
         .map((name, i) => {
           const applied = isFilterLiveApplied(name.replace(" - Applied", ""));
           const id = `filter-${i}`;
@@ -746,15 +805,25 @@
 
           /* Category — applied chip, removable by checkbox toggle. */
           if (clean === "Category") {
-            const cat = currentState.category || "Sleeper Trucks";
+            /* Category is a single-choice dimension. Rendering only the
+             * current value (the old behaviour) meant the panel could never
+             * switch category; the choice is a list of real category routes. */
+            const activeCat =
+              currentState.category || (isDefaultScope(currentState) ? "Sleeper Trucks" : "");
+            const catLink = (name, text) => {
+              const active = name === activeCat;
+              return `<a class="filter-cat-link${active ? " active" : ""}" data-route href="${esc(
+                R.urlFor({ category: name })
+              )}"${active ? ' aria-current="page"' : ""}>${esc(text || name)}</a>`;
+            };
             return `<li>
               <button type="button" class="filter-toggle" aria-expanded="false" data-target="${id}">
                 <span>${label}</span><span class="chev"></span>
               </button>
               <div class="filter-panel" id="${id}">
-                <label><input type="checkbox" data-fkey="category" data-fvalue="${esc(
-                  cat
-                )}" checked /> ${esc(cat)}</label>
+                ${catLink("Trucks", "All Trucks")}
+                ${catLink("Trailers", "All Trailers")}
+                ${cats.map((c) => catLink(c.name)).join("")}
               </div>
             </li>`;
           }
@@ -784,6 +853,38 @@
                 <label><input type="checkbox" data-fkey="sort" data-fvalue="Recently Updated" ${
                   currentState.sort === "Recently Updated" ? "checked" : ""
                 } /> Recently Updated</label>
+              </div>
+            </li>`;
+          }
+
+          /* Model — typeahead text because there are ~200 distinct models.
+           * The value feeds st.model, which already supports exact matches
+           * and family prefixes (e.g. "CASCADIA"). */
+          if (clean === "Model") {
+            const cur = currentState.model || "";
+            const make = currentState.make;
+            const models = [
+              ...new Set(
+                data.listings
+                  .filter((L) => !make || String(L.manufacturer || "").toUpperCase() === String(make).toUpperCase())
+                  .map((L) => L.model)
+                  .filter(Boolean)
+              ),
+            ].sort((a, b) => String(a).localeCompare(String(b)));
+            return `<li>
+              <button type="button" class="filter-toggle" aria-expanded="false" data-target="${id}">
+                <span>${label}</span><span class="chev"></span>
+              </button>
+              <div class="filter-panel" id="${id}">
+                <label>Enter model
+                  <input type="text" class="model-text" list="tp-model-options" value="${esc(
+                    cur
+                  )}" placeholder="e.g. Cascadia 125" style="width:100%;margin-top:4px;padding:6px;border:1px solid #ddd" />
+                </label>
+                <datalist id="tp-model-options">
+                  ${models.map((m) => `<option value="${esc(m)}"></option>`).join("")}
+                </datalist>
+                <div style="font-size:11px;color:#666;margin-top:4px">Matches exact models and model families.</div>
               </div>
             </li>`;
           }
@@ -844,12 +945,16 @@
               )}" data-singular="${esc(def.singular)}">
                 ${
                   b.n
-                    ? `<label>Min <input type="number" class="range-min" value="${
-                        cur.min != null ? cur.min : ""
-                      }" min="${b.min}" max="${b.max}" placeholder="${b.min.toLocaleString()}" style="width:110px;margin-left:6px" /></label>
-                       <label>Max <input type="number" class="range-max" value="${
-                         cur.max != null ? cur.max : ""
-                       }" min="${b.min}" max="${b.max}" placeholder="${b.max.toLocaleString()}" style="width:110px;margin-left:6px" /></label>`
+                    ? `<div class="range-row">
+                        <label>Min <input type="number" class="range-min" value="${
+                          cur.min != null ? cur.min : ""
+                        }" min="${b.min}" max="${b.max}" placeholder="${b.min.toLocaleString()}" /></label>
+                        <label>Max <input type="number" class="range-max" value="${
+                          cur.max != null ? cur.max : ""
+                        }" min="${b.min}" max="${b.max}" placeholder="${b.max.toLocaleString()}" /></label>
+                        <button type="button" class="range-apply template-branded-button-view">Apply</button>
+                      </div>
+                      <div class="range-hint">Enter both bounds, then press Apply or Enter. Leave one blank for an open-ended range.</div>`
                     : `<div style="font-size:12px;color:#888;padding:4px 0">No ${esc(clean).toLowerCase()} data in the current inventory.</div>`
                 }
               </div>
@@ -986,7 +1091,28 @@
         setState({ [key]: chosen, page: 1 });
       };
 
+      /* Read both bounds from the panel and commit them together. */
+      const commitRange = (panel) => {
+        if (!panel) return;
+        const key = panel.dataset.range;
+        const ranges = { ...(currentState.ranges || {}) };
+        const cur = { ...(ranges[key] || {}) };
+        const minInput = panel.querySelector(".range-min");
+        const maxInput = panel.querySelector(".range-max");
+        cur.min = minInput && minInput.value !== "" ? numVal(minInput.value) : null;
+        cur.max = maxInput && maxInput.value !== "" ? numVal(maxInput.value) : null;
+        if (cur.min == null && cur.max == null) delete ranges[key];
+        else ranges[key] = cur;
+        setState({ ranges, page: 1 });
+      };
+
       filterList.addEventListener("click", (e) => {
+        const apply = e.target.closest(".range-apply");
+        if (apply) {
+          e.preventDefault();
+          commitRange(apply.closest("[data-range]"));
+          return;
+        }
         const btn = e.target.closest(".filter-toggle");
         if (btn) {
           const panel = document.getElementById(btn.dataset.target);
@@ -1012,18 +1138,10 @@
           applyCheckboxChange(e, x);
           return;
         }
+        /* Numeric ranges commit on Apply/Enter, not on every keystroke or
+         * blur. Re-rendering the panel while the user tabs from Min to Max
+         * destroyed the second input before it could be filled in. */
         if (e.target.classList.contains("range-min") || e.target.classList.contains("range-max")) {
-          const panel = e.target.closest("[data-range]");
-          const key = panel.dataset.range;
-          const ranges = { ...(currentState.ranges || {}) };
-          const cur = { ...(ranges[key] || {}) };
-          const minInput = panel.querySelector(".range-min");
-          const maxInput = panel.querySelector(".range-max");
-          cur.min = minInput && minInput.value !== "" ? numVal(minInput.value) : null;
-          cur.max = maxInput && maxInput.value !== "" ? numVal(maxInput.value) : null;
-          if (cur.min == null && cur.max == null) delete ranges[key];
-          else ranges[key] = cur;
-          setState({ ranges, page: 1 });
           return;
         }
         if (e.target.classList.contains("vin-text")) {
@@ -1031,6 +1149,24 @@
           if (e.target.value.trim()) specs["VIN"] = e.target.value.trim();
           else delete specs["VIN"];
           setState({ specs, page: 1 });
+          return;
+        }
+        if (e.target.classList.contains("model-text")) {
+          const v = e.target.value.trim().toUpperCase();
+          setState({ model: v || null, page: 1 });
+        }
+      });
+      filterList.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter") return;
+        if (e.target.classList.contains("model-text")) {
+          e.preventDefault();
+          const v = e.target.value.trim().toUpperCase();
+          setState({ model: v || null, page: 1 });
+          return;
+        }
+        if (e.target.classList.contains("range-min") || e.target.classList.contains("range-max")) {
+          e.preventDefault();
+          commitRange(e.target.closest("[data-range]"));
         }
       });
       filterList.addEventListener("input", (e) => {
@@ -1097,6 +1233,25 @@
 
     function detailHref(L) {
       return R.urlFor({ view: "detail", id: L.id });
+    }
+
+    /* Remember the last real results view so a detail page can offer a true
+     * "back to results" that keeps category, make and filters. sessionStorage
+     * (not a variable) survives the full page load used by direct visits. */
+    function rememberListUrl() {
+      try {
+        const hash = /^#\//.test(location.hash) ? location.hash : "";
+        sessionStorage.setItem("tp.lastList", location.pathname + location.search + hash);
+      } catch (e) {}
+    }
+
+    function lastListHref(L) {
+      let saved = null;
+      try {
+        saved = sessionStorage.getItem("tp.lastList");
+      } catch (e) {}
+      if (saved && saved.charAt(0) === "/" && !/^\/listing\//.test(saved)) return saved;
+      return R.urlFor({ category: L.category });
     }
 
     function titleHtml(L) {
@@ -1321,8 +1476,8 @@
       const sellerMail = L.email || "c9919145@gmail.com";
       return `<div class="contact-container">
         <div class="shared count-2">
-          <a class="email" href="mailto:${esc(sellerMail)}" title="Email the seller about this listing">
-            <i class="fas fa-envelope"></i> <span>Email Seller</span>
+          <a class="email" href="mailto:${esc(sellerMail)}" title="Contact the seller about this listing">
+            <i class="fas fa-envelope"></i> <span>Contact Seller</span>
           </a>
           ${
             L.phone
@@ -1428,8 +1583,14 @@
       if (st.make) crumbs.push({ label: st.make.toUpperCase(), url: R.urlFor({ category: st.category, make: st.make }) });
       if (st.model) crumbs.push({ label: st.model.toUpperCase(), url: R.urlFor({ category: st.category, make: st.make, model: st.model }) });
       if (crumbs.length === 1) {
-        if (st.keyword || st.condition || st.year || st.state || st.mode === "rent")
-          crumbs.push({ label: "SEARCH RESULTS", url: null });
+        const hasSearchState =
+          !isDefaultScope(st) &&
+          (st.keyword || st.condition || st.year || st.state || st.dealer ||
+            st.mode === "rent" ||
+            Object.keys(st.specs || {}).length ||
+            Object.keys(st.ranges || {}).length ||
+            st.pmin != null || st.pmax != null);
+        if (hasSearchState) crumbs.push({ label: "SEARCH RESULTS", url: null });
         else crumbs.push({ label: "SLEEPER TRUCKS", url: null });
       }
       return crumbs;
@@ -1441,24 +1602,31 @@
       const topCount = $("#results-count-top");
       const sub = $("#results-count");
       let title;
+      const action = st.mode === "rent" ? "For Rent" : "For Sale";
       if (st.view === "detail") {
         title = currentListing ? currentListing.title : "Listing";
       } else if (st.category && st.make && st.model) {
-        title = `${st.make} ${st.model} ${st.category} For Sale`;
+        title = `${st.make} ${st.model} ${st.category} ${action}`;
       } else if (st.category && st.make) {
-        title = `${st.make} ${st.category} For Sale`;
+        title = `${st.make} ${st.category} ${action}`;
       } else if (st.make && st.model) {
-        title = `${st.make} ${st.model} For Sale`;
+        title = `${st.make} ${st.model} ${action}`;
       } else if (st.make) {
-        title = st.dealer ? `${st.dealer} - ${st.make} For Sale` : `${st.make} Trucks For Sale`;
+        title = st.dealer ? `${st.dealer} - ${st.make} ${action}` : `${st.make} Trucks ${action}`;
+      } else if (st.model) {
+        title = `${st.model}${st.category ? " " + st.category : ""} ${action}`;
       } else if (st.category) {
-        title = st.dealer ? `${st.dealer} - ${st.category} For Sale` : `${st.category} For Sale`;
+        title = st.dealer ? `${st.dealer} - ${st.category} ${action}` : `${st.category} ${action}`;
       } else if (st.dealer) {
-        title = `${st.dealer} For Sale`;
+        title = `${st.dealer} ${action}`;
       } else if (st.keyword) {
         title = `Results for "${st.keyword}"`;
+      } else if (isDefaultScope(st)) {
+        title = `Sleeper Trucks ${action}`;
+      } else if (st.mode === "rent") {
+        title = "Trucks For Rent";
       } else {
-        title = "Sleeper Trucks For Sale";
+        title = "Trucks For Sale";
       }
       if (h1) h1.textContent = title;
       document.title = `${title} | TruckPaper.com`;
@@ -1483,7 +1651,10 @@
       if (!box) return;
       const chips = [];
       if (st.category) chips.push({ label: st.category, clear: () => setState({ category: null, make: null, model: null, page: 1 }) });
-      else if (st.view === "list") chips.push({ label: "Sleeper Trucks", clear: () => setState({}) });
+      /* The default landing scope is not a removable filter — clearing it
+       * would have nowhere to go (the landing route is Sleeper Trucks). */
+      else if (st.view === "list" && isDefaultScope(st)) chips.push({ label: "Sleeper Trucks", clear: null });
+      if (st.mode === "rent") chips.push({ label: "Rent or Lease", clear: () => setState({ mode: null, page: 1 }) });
       if (st.make) chips.push({ label: st.make, clear: () => setState({ make: null, model: null, page: 1 }) });
       if (st.model) chips.push({ label: st.model, clear: () => setState({ model: null, page: 1 }) });
       if (st.year) chips.push({ label: st.year, clear: () => setState({ year: null }) });
@@ -1530,6 +1701,13 @@
       box.innerHTML = "";
       if (inner) box.appendChild(inner);
       chips.forEach((c) => {
+        if (!c.clear) {
+          const s = document.createElement("span");
+          s.className = "applied-chip is-fixed";
+          s.textContent = c.label;
+          box.appendChild(s);
+          return;
+        }
         const b = document.createElement("button");
         b.type = "button";
         b.className = "applied-chip";
@@ -1610,6 +1788,11 @@
             String(currentState.dealer).toLowerCase() === String(el.dataset.fvalue).toLowerCase();
           return;
         }
+        if (key === "category") {
+          const cat = currentState.category || (isDefaultScope(currentState) ? "Sleeper Trucks" : null);
+          el.checked = cat != null && String(cat).toLowerCase() === String(el.dataset.fvalue).toLowerCase();
+          return;
+        }
         if (key === "spec") {
           el.checked =
             (currentState.specs || {})[el.dataset.facetkey] != null &&
@@ -1634,6 +1817,9 @@
       $$('#filter-list input.vin-text').forEach((el) => {
         el.value = (currentState.specs && currentState.specs["VIN"]) || "";
       });
+      $$('#filter-list input.model-text').forEach((el) => {
+        el.value = currentState.model || "";
+      });
     }
 
     /* ---------- view: list ---------- */
@@ -1656,6 +1842,7 @@
 
     function renderList(st) {
       currentListing = null; /* leaving detail — share on a list/static view must not leak the last listing */
+      rememberListUrl();
       const items = closestFirst.on ? geoSort(sortItems(getFiltered(st), st)) : sortItems(getFiltered(st), st);
       const total = items.length;
       /* "For Sale" (the default) excludes rentals, so the headline count must
@@ -1809,14 +1996,16 @@
       const byDealer = {};
       data.listings.forEach((L) => {
         if (!L.dealer) return;
-        (byDealer[L.dealer] = byDealer[L.dealer] || { count: 0, states: new Set() });
+        (byDealer[L.dealer] = byDealer[L.dealer] || { count: 0, states: new Set(), sale: 0 });
         byDealer[L.dealer].count++;
+        if (L.saleType !== "rent") byDealer[L.dealer].sale++;
         if (L.state) byDealer[L.dealer].states.add(L.state);
       });
       const rows = Object.keys(byDealer)
         .map((name) => ({
           name,
           count: byDealer[name].count,
+          sale: byDealer[name].sale,
           states: [...byDealer[name].states].sort(),
         }))
         .sort((a, b) => b.count - a.count);
@@ -1840,7 +2029,7 @@
                 </div>
                 <div class="dealer-tile-states">${esc(d.states.join(", ") || "—")}</div>
                 <a class="template-branded-button view-listing-details-link" data-route href="${esc(
-                  R.urlFor({ dealer: d.name })
+                  R.urlFor({ dealer: d.name, mode: d.sale ? null : "rent" })
                 )}">View Inventory</a>
               </div>`
             )
@@ -2231,6 +2420,7 @@
     }
 
     function renderStatic(st) {
+      if (st.view === "watch-list") rememberListUrl();
       document.body.classList.remove("route-list", "route-detail", "route-auth");
       document.body.classList.add("route-static");
       const ids = ["#results-count-top", ".results-toolbar", ".top-banner-ad-container", ".pagination", ".about-section", ".about-teaser", "#nav-control-bar"];
@@ -2445,7 +2635,9 @@
               <div class="detail-meta">
                 <div><span class="spec-label">Dealer:</span> <span class="spec-value">${
                   L.dealer
-                    ? `<a data-route href="${esc(R.urlFor({ dealer: L.dealer }))}">${esc(L.dealer)}</a>`
+                    ? `<a data-route href="${esc(
+                        R.urlFor({ dealer: L.dealer, mode: L.saleType === "rent" ? "rent" : null })
+                      )}">${esc(L.dealer)}</a>`
                     : ""
                 }</span></div>
                 <div><span class="spec-label">Location:</span> <span class="spec-value">${esc(
@@ -2460,7 +2652,7 @@
                 <a data-route class="view-listing-details-link template-branded-button" href="${esc(
                   R.urlFor({ category: L.category })
                 )}">View More ${esc(L.category)}</a>
-                <a data-route class="detail-back" href="/">‹ Back to results</a>
+                <a data-route class="detail-back" href="${esc(lastListHref(L))}">‹ Back to results</a>
                 <button type="button" class="template-branded-button-view detail-share" data-detail-listing-id="${L.id}">Share</button>
                 ${
                   L.location
@@ -2611,7 +2803,7 @@
         menu.innerHTML = `
           <a role="menuitem" href="mailto:c9919145@gmail.com?subject=${encodeURIComponent(
             L ? L.title : "Listing inquiry"
-          )}">Email Seller</a>
+          )}">Contact Seller</a>
           <button type="button" role="menuitem" data-opt="watch">${watched ? "Remove from Watch List" : "Add to Watch List"}</button>
           <button type="button" role="menuitem" data-opt="share">Share This Listing</button>
           <a role="menuitem" data-route href="/financing">Apply for Financing</a>`;
@@ -2659,6 +2851,18 @@
     /* Single funnel for every navigation (boot, link click, back/forward).
      * The static info/marketing pages and auth pages are real views with
      * their own renderers and must not fall through to the truck list. */
+    /* On a sub-path deploy (GitHub Pages project site) a hand-written
+     * href="/login" still navigates correctly on left click because the
+     * click handler prefixes the base, but the attribute itself would miss
+     * /truckpaper when opened in a new tab or copied. Normalise rendered
+     * route links after each view so those cases work too. R.withBase is
+     * idempotent, so this is a no-op on a root install. */
+    function baseRouteHrefs() {
+      $$('a[data-route][href^="/"]').forEach((a) => {
+        a.setAttribute("href", R.withBase(a.getAttribute("href")));
+      });
+    }
+
     function renderCurrent(st) {
       document.body.classList.remove("route-list", "route-detail", "route-auth", "route-static");
       renderFilters();
@@ -2666,6 +2870,7 @@
       else if (isAuthView(st.view)) renderAuth(st);
       else if (STATIC_VIEWS.has(st.view)) renderStatic(st);
       else renderList(st);
+      baseRouteHrefs();
     }
 
     /* ---------- global behaviors ---------- */
@@ -2853,7 +3058,13 @@
           const mode = (m.querySelector("input[name=opt-mode]:checked") || {}).value;
           patch.mode = mode === "rent" ? "rent" : null;
           const closeBox = m.querySelector("#opt-closest");
-          if (closeBox) setClosest(closeBox.checked);
+          if (closeBox) {
+            /* Turning proximity on needs a real position; reuse the same
+             * permission prompt as the inline toggle instead of silently
+             * sorting against null coordinates. */
+            if (closeBox.checked && !closestFirst.on) toggleClosest();
+            else setClosest(closeBox.checked);
+          }
           setState(patch);
           if (m) closeModal();
         });
@@ -3081,7 +3292,6 @@
       const chips = [];
       const add = (label, remove) => chips.push({ label, remove });
       if (st.category) add(st.category, () => setState({ category: null, make: null, model: null, page: 1 }));
-      else if (st.view === "list") add("Sleeper Trucks", () => setState({}));
       if (st.make) add(st.make, () => setState({ make: null, model: null, page: 1 }));
       if (st.model) add(st.model, () => setState({ model: null, page: 1 }));
       if (st.year) add(st.year, () => setState({ year: null }));
@@ -3114,7 +3324,11 @@
       }
       if (st.keyword) add(`"${st.keyword}"`, () => setState({ keyword: null, page: 1 }));
       const html = !chips.length
-        ? `<p>No filters are applied — showing the full inventory.</p>`
+        ? `<p>No filters are applied — showing ${
+            st.view === "list" && isDefaultScope(st)
+              ? "Sleeper Trucks, the default view"
+              : "the full inventory"
+          }.</p>`
         : `<ul class="facet-list">${chips
             .map((c, i) => `<li data-i="${i}">${esc(c.label)} <button type="button" class="linklike" data-opt="remove">Remove</button></li>`)
             .join("")}</ul>`;

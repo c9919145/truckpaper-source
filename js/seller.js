@@ -232,6 +232,11 @@
   }
 
   function listingsTable(rows) {
+    /* Soft-deleted rows stay in the database for the audit trail but are no
+     * longer part of the seller's working inventory. Showing them with live
+     * Edit/Delete buttons let a seller "revive" a removed listing by editing
+     * it. */
+    rows = rows.filter(function (L) { return L.status !== 'deleted'; });
     if (!rows.length) return '<div class="flash info">No listings yet. Add your first one above.</div>';
     var body = rows.map(function (L) {
       var a = L._admin || {};

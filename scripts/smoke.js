@@ -155,10 +155,11 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
 
   await step('filter group expands', async () => {
     if (!MOBILE) return 'skipped (desktop)';
-    const r = await ev(`(()=>{const t=document.querySelector('#filter-list .filter-toggle');if(!t)return {err:'no toggle'};t.click();return{expanded:t.getAttribute('aria-expanded'),opts:t.closest('.filter-panel')?.querySelectorAll('a,label').length||0}})()`);
+    const r = await ev(`(()=>{const t=document.querySelector('#filter-list .filter-toggle');if(!t)return {err:'no toggle'};t.click();const p=document.getElementById(t.dataset.target);return{expanded:t.getAttribute('aria-expanded'),opts:p?.querySelectorAll('a,label').length||0}})()`);
     await wait(400);
     if (r.err) throw new Error(r.err);
     if (r.expanded !== 'true') throw new Error('filter did not expand');
+    if (!r.opts) throw new Error('expanded filter has no options');
     return `expanded=${r.expanded}, ${r.opts} options`;
   });
 
@@ -166,11 +167,21 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
     if (!MOBILE) return 'skipped (desktop)';
     await go('/trucks/day-cab-trucks');
     const before = await ev(`window.__before = document.querySelectorAll('.listing-card-grid').length`);
-    const applied = await ev(`(()=>{const p=document.querySelector('#filter-list .filter-panel');const a=[...p.querySelectorAll('a')].find(x=>/Peterbilt|Freightliner|Mack/i.test(x.textContent));if(!a)return null;a.click();return a.textContent.trim()})()`);
-    if (!applied) return 'no clickable filter option found (skipped)';
+    const r = await ev(`(()=>{
+      const btn=[...document.querySelectorAll('#filter-list .filter-toggle')].find(b=>/Manufacturer/.test(b.textContent));
+      if(!btn)return {err:'no manufacturer group'};
+      btn.click();
+      const p=document.getElementById(btn.dataset.target);
+      const cb=p&&p.querySelector('input[type=checkbox]');
+      if(!cb)return {err:'no clickable option'};
+      cb.checked=true; cb.dispatchEvent(new Event('change',{bubbles:true}));
+      return {applied:cb.dataset.fvalue};
+    })()`);
+    if (r.err) throw new Error(r.err);
     await wait(1200); await settle();
-    const after = await ev(`document.querySelectorAll('.listing-card-grid').length`);
-    noErrs(); return `applied "${applied}": ${before} -> ${after} cards`;
+    const after = await ev(`({n:document.querySelectorAll('.listing-card-grid').length,url:location.pathname+location.search})`);
+    if (!after.n) throw new Error('filter produced no cards');
+    noErrs(); return `applied "${r.applied}": ${before} -> ${after.n} cards (${after.url})`;
   });
 
   await step('detail page: specs, price, location, gallery', async () => {

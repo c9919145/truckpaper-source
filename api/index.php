@@ -298,8 +298,12 @@ if ($method === 'POST' && $apiPath === '/inquiries') {
         $message,
         hash('sha256', tp_ip() . ':' . substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 64)),
     ]);
+    /* Capture the row id before tp_audit() inserts its own row: lastInsertId()
+     * always reflects the most recent INSERT, so calling it after the audit
+     * returned the audit-log id instead of the new inquiry id. */
+    $inquiryId = (int) $db->lastInsertId();
     tp_audit($db, 'system', null, 'inquiry.created', 'listing', (string) $listingId, ['listingId' => $listingId]);
-    tp_json(['status' => 'ok', 'message' => 'Your request was sent to the seller.', 'id' => (int) $db->lastInsertId()]);
+    tp_json(['status' => 'ok', 'message' => 'Your request was sent to the seller.', 'id' => $inquiryId]);
 }
 
 /* POST /reports — flag a listing. Rate-limited. */
@@ -320,8 +324,9 @@ if ($method === 'POST' && $apiPath === '/reports') {
     }
     $st = $db->prepare('INSERT INTO reports (listing_id, reporter_email, reason, detail, status) VALUES (?,?,?,?,?)');
     $st->execute([$listingId, mb_strtolower(tp_str($in, 'email', 191)), $reason, tp_text($in, 'detail', 2000), 'new']);
+    $reportId = (int) $db->lastInsertId();
     tp_audit($db, 'system', null, 'report.created', 'listing', (string) $listingId, ['reason' => $reason]);
-    tp_json(['status' => 'ok', 'message' => 'Thank you — our moderation team will review this listing.', 'id' => (int) $db->lastInsertId()]);
+    tp_json(['status' => 'ok', 'message' => 'Thank you — our moderation team will review this listing.', 'id' => $reportId]);
 }
 
 /* ================================================================ */

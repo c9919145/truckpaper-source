@@ -90,10 +90,16 @@
     const cat = state.category ? slugify(state.category) : "";
     const make = state.make ? slugify(state.make) : "";
     const model = state.model ? slugify(state.model) : "";
-    const hasPath = !!(cat || make || model);
+    /* A model without a make is ambiguous in the path form
+     * (/trucks/cascadia reads as a make, and the model slot needs a make
+     * before it), so carry it as a query parameter. The value stays
+     * human-readable so prefix searches such as "CASCADIA" survive. */
+    const modelNeedsQuery = !!(model && !make);
+    const hasPath = !!(cat || make || (model && !modelNeedsQuery));
 
     const q = [];
     if (state.keyword) q.push("q=" + enc(state.keyword));
+    if (modelNeedsQuery) q.push("model=" + enc(state.model));
     if (state.condition) q.push("condition=" + enc(state.condition));
     if (state.year) q.push("year=" + enc(state.year));
     if (state.state) q.push("state=" + enc(state.state));
