@@ -613,12 +613,116 @@
       else if (mode === "Price: High to Low") arr.sort((a, b) => (b.price || 0) - (a.price || 0));
       else if (mode === "Year: Newest") arr.sort((a, b) => Number(b.year) - Number(a.year));
       else if (mode === "Year: Oldest") arr.sort((a, b) => Number(a.year) - Number(b.year));
+      else if (mode === "Mileage: Low to High" || mode === "Mileage: High to Low") {
+        const dir = mode === "Mileage: Low to High" ? 1 : -1;
+        arr.sort((a, b) => {
+          const x = numVal((a.specs || {}).Mileage);
+          const y = numVal((b.specs || {}).Mileage);
+          if (x == null && y == null) return 0;
+          if (x == null) return 1;
+          if (y == null) return -1;
+          return dir * (x - y);
+        });
+      }
+      else if (mode === "Newest Listed") arr.sort((a, b) => String(b.importedAt || "").localeCompare(String(a.importedAt || "")));
       else if (mode === "Recently Updated") arr.sort((a, b) => (b.updated || "").localeCompare(a.updated || ""));
       return arr;
     }
 
     /* ---------- state -> URL ---------- */
     let currentState = parseState();
+
+    /* When the PHP API is reachable, list pages are queried from the database
+     * (filters, sort, total count, LIMIT/OFFSET) instead of filtering the
+     * bundled snapshot in the browser. The bundle still powers filter option
+     * lists, detail pages, and the static GitHub Pages fallback. */
+    let remoteList = null;
+    let remoteListToken = 0;
+
+    const SORT_TO_API = {
+      "Price: Low to High": "price_asc",
+      "Price: High to Low": "price_desc",
+      "Year: Newest": "year_desc",
+      "Year: Oldest": "year_asc",
+      "Mileage: Low to High": "mileage_asc",
+      "Mileage: High to Low": "mileage_desc",
+      "Recently Updated": "updated",
+      "Newest Listed": "recent",
+    };
+
+    function listQueryKey(st, page) {
+      return JSON.stringify([
+        st.category, st.make, st.model, st.keyword, st.condition, st.year,
+        st.state, st.dealer, st.specs, st.ranges, st.pmin, st.pmax,
+        st.sort, st.mode, page, RESULTS_PER_PAGE,
+      ]);
+    }
+
+    function apiListQuery(st, page) {
+      const p = new URLSearchParams();
+      const put = (k, v) => {
+        if (v !== null && v !== undefined && String(v) !== "") p.set(k, String(v));
+      };
+      put("q", st.keyword);
+      put("category", st.category || (isDefaultScope(st) ? "Sleeper Trucks" : null));
+      put("make", st.make);
+      put("model", st.model);
+      put("condition", st.condition);
+      put("year", st.year);
+      put("state", st.state);
+      put("dealer", st.dealer);
+      /* The default results view is "For Sale", which is everything not
+       * explicitly marked as a rental. */
+      put("sale_type", st.mode === "rent" ? "rent" : "sale");
+      if (st.pmin != null) put("price_min", st.pmin);
+      if (st.pmax != null) put("price_max", st.pmax);
+      const specs = { ...(st.specs || {}) };
+      if (specs.VIN) {
+        put("vin", specs.VIN);
+        delete specs.VIN;
+      }
+      if (Object.keys(specs).length) put("specs", JSON.stringify(specs));
+      if (st.ranges && Object.keys(st.ranges).length) {
+        const ranges = {};
+        Object.keys(st.ranges).forEach((k) => {
+          const r = st.ranges[k];
+          if (r && (r.min != null || r.max != null)) ranges[k] = r;
+        });
+        if (Object.keys(ranges).length) put("ranges", JSON.stringify(ranges));
+      }
+      put("sort", SORT_TO_API[st.sort] || "default");
+      put("page", Math.max(1, page || 1));
+      put("pageSize", RESULTS_PER_PAGE);
+      return p.toString();
+    }
+
+    function syncRemoteList(st) {
+      /* Proximity sorting is computed from the browser's location, so it
+       * stays client-side. Every other list query can run in the database. */
+      if (!api || !api.available || st.view !== "list" || closestFirst.on) return;
+      const page = Math.max(1, st.page || 1);
+      const key = listQueryKey(st, page);
+      const token = ++remoteListToken;
+      fetch(api.url("/listings?" + apiListQuery(st, page)), {
+        headers: { Accept: "application/json" },
+        credentials: api.credentials,
+      })
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error("HTTP " + res.status))))
+        .then((res) => {
+          if (token !== remoteListToken || currentState !== st) return;
+          if (!res || !Array.isArray(res.listings)) return;
+          remoteList = {
+            key,
+            items: res.listings,
+            total: Number(res.totalCount) || 0,
+            page: Number(res.page) || page,
+          };
+          renderCurrent(st);
+        })
+        .catch(() => {
+          /* A failed query leaves the bundled/local render in place. */
+        });
+    }
 
     function setState(patch, opts) {
       opts = opts || {};
@@ -1105,6 +1209,12 @@
         else ranges[key] = cur;
         setState({ ranges, page: 1 });
       };
+
+      /* Bind once. #filter-list is a persistent shell element whose children
+       * are replaced on every route; re-adding these listeners would make one
+       * click toggle a panel twice and silently close it. */
+      if (filterList.dataset.bound) return;
+      filterList.dataset.bound = "1";
 
       filterList.addEventListener("click", (e) => {
         const apply = e.target.closest(".range-apply");
@@ -1870,14 +1980,23 @@
     function renderList(st) {
       currentListing = null; /* leaving detail — share on a list/static view must not leak the last listing */
       rememberListUrl();
-      const items = closestFirst.on ? geoSort(sortItems(getFiltered(st), st)) : sortItems(getFiltered(st), st);
-      const total = items.length;
+      const localItems = closestFirst.on ? geoSort(sortItems(getFiltered(st), st)) : sortItems(getFiltered(st), st);
+      /* Use the database page when it matches this exact route/filter/page.
+       * Until it arrives (or on the static Pages build) the bundle renders. */
+      const remote =
+        !closestFirst.on && remoteList && remoteList.key === listQueryKey(st, st.page)
+          ? remoteList
+          : null;
+      const items = remote ? remote.items : localItems;
+      const total = remote ? remote.total : localItems.length;
       /* "For Sale" (the default) excludes rentals, so the headline count must
        * reflect the actual rendered set — never the all-types totalCount. */
       const totalLabel = total.toLocaleString("en-US");
       const totalPages = Math.max(1, Math.ceil(total / RESULTS_PER_PAGE));
-      const page = Math.min(st.page, totalPages);
-      const pageItems = items.slice((page - 1) * RESULTS_PER_PAGE, page * RESULTS_PER_PAGE);
+      const page = Math.min(remote ? remote.page : st.page, totalPages);
+      const pageItems = remote
+        ? remote.items
+        : localItems.slice((page - 1) * RESULTS_PER_PAGE, page * RESULTS_PER_PAGE);
 
       document.body.classList.add("route-list");
       document.body.classList.remove("route-detail", "route-static");
@@ -2931,6 +3050,7 @@
         }
         renderCurrent(currentState);
         renderAuthBar();
+        syncRemoteList(currentState);
       });
 
       /* data-route navigation */
@@ -3081,7 +3201,7 @@
       $(".options-modal-btn")?.addEventListener("click", (e) => {
         e.preventDefault();
         const st = currentState;
-        const sortOpts = ["Featured Listings", "Price: Low to High", "Price: High to Low", "Year: Newest", "Year: Oldest", "Recently Updated"];
+        const sortOpts = ["Featured Listings", "Price: Low to High", "Price: High to Low", "Year: Newest", "Year: Oldest", "Mileage: Low to High", "Mileage: High to Low", "Recently Updated", "Newest Listed"];
         openModal(`<div class="tp-form options-view">
           <h3>Listing View Options</h3>
           <label class="tp-select-label" for="opt-sort">Sort Results
@@ -3892,6 +4012,7 @@
     renderBlogSide();
     bindGlobal();
     renderCurrent(currentState);
+    syncRemoteList(currentState);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

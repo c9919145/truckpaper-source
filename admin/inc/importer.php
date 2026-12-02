@@ -387,8 +387,15 @@ function tp_import_validate(array $rec): array
 
 function tp_import_hash(array $rec): string
 {
-    if (($rec['vin'] ?? '') !== '' && strlen((string) $rec['vin']) >= 6) {
-        return sha1('vin:' . strtoupper((string) $rec['vin']));
+    $vin = strtoupper((string) ($rec['vin'] ?? ''));
+    if (!tp_vin_is_placeholder($vin)) {
+        return sha1('vin:' . $vin);
+    }
+    /* A stock number is a per-unit identifier, so it is a better dedupe key
+     * than description matching when the feed omits a VIN. */
+    $external = strtolower(trim((string) ($rec['external_id'] ?? '')));
+    if ($external !== '') {
+        return sha1('ext:' . strtolower(trim((string) ($rec['source'] ?? ''))) . '|' . $external);
     }
     return sha1(implode('|', array_map(
         static fn ($v) => strtolower(trim((string) $v)),
@@ -1006,7 +1013,26 @@ function tp_import_health(PDO $db): array
     $missing = $q("SELECT COUNT(*) FROM listings WHERE title = '' OR category = '' OR manufacturer = '' OR year = ''");
     $expired = $q("SELECT COUNT(*) FROM listings WHERE expires_at IS NOT NULL AND expires_at < NOW() AND availability <> 'expired'");
     $sold = $q("SELECT COUNT(*) FROM listings WHERE availability = 'sold'");
-    $dupes = $q('SELECT COUNT(*) FROM (SELECT dedupe_hash FROM listings WHERE dedupe_hash <> \'\' GROUP BY dedupe_hash HAVING COUNT(*) > 1) d');
+    $dupes = $q("SELECT COUNT(*) FROM (SELECT dedupe_hash FROM listings
+        WHERE dedupe_hash <> '' AND status = 'published' AND data_origin <> 'synthetic'
+        GROUP BY dedupe_hash HAVING COUNT(*) > 1) d");
+    /* Two published rows sharing one real VIN is always a bug; rows that merely
+     * share descriptive fields may be distinct fleet units, so they stay. */
+    $vinCollisions = $q("SELECT COUNT(*) FROM (SELECT vin FROM listings
+        WHERE status = 'published' AND data_origin = 'legacy_unverified'
+          AND vin REGEXP '^[A-HJ-NPR-Z0-9]{17}$'
+        GROUP BY vin HAVING COUNT(*) > 1) d");
+    /* Third-party prose/photos are a legal risk until a license exists, so the
+     * dashboard must show how much of the public catalogue depends on them. */
+    $unverifiedDescriptions = $q("SELECT COUNT(*) FROM listings
+        WHERE status = 'published' AND data_origin = 'legacy_unverified'
+          AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data, '$.description')), '') <> ''");
+    $unverifiedPhotos = $q("SELECT COUNT(DISTINCT l.id) FROM listings l
+        JOIN listing_images i ON i.listing_id = l.id
+        WHERE l.status = 'published' AND l.data_origin = 'legacy_unverified'");
+    $unverifiableSources = $q("SELECT COUNT(*) FROM listings
+        WHERE status = 'published' AND data_origin = 'legacy_unverified'
+          AND source_url NOT LIKE 'http%'");
     $images = $q('SELECT COUNT(*) FROM listing_images');
     $runs = $q('SELECT COUNT(*) FROM import_runs');
     $lastRun = $db->query('SELECT * FROM import_runs ORDER BY id DESC LIMIT 1')->fetch() ?: null;
@@ -1024,6 +1050,10 @@ function tp_import_health(PDO $db): array
         'expired' => $expired,
         'sold' => $sold,
         'duplicateGroups' => $dupes,
+        'vinCollisions' => $vinCollisions,
+        'unverifiedDescriptions' => $unverifiedDescriptions,
+        'unverifiedPhotos' => $unverifiedPhotos,
+        'unverifiableSources' => $unverifiableSources,
         'images' => $images,
         'runCount' => $runs,
         'lastRun' => $lastRun,

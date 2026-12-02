@@ -18,7 +18,7 @@
  *     ~1.9 GB; they are cached lazily as they are viewed, with a bounded
  *     cache so the origin quota is never exhausted.
  */
-const VERSION = 'tp-v2';
+const VERSION = 'tp-v3';
 const SHELL_CACHE = `${VERSION}-shell`;
 const IMAGE_CACHE = `${VERSION}-img`;
 const RUNTIME_CACHE = `${VERSION}-rt`;

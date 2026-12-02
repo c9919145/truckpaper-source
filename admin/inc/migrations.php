@@ -29,6 +29,28 @@ function tp_tbl(PDO $db, string $table): bool
     return $st->fetchColumn() !== false;
 }
 
+/**
+ * True when a VIN is really a "none supplied" placeholder rather than a VIN.
+ *
+ * Feeds commonly send UNKNOWN, N/A, TBD, or a run of zeroes. Treating those as
+ * real identifiers makes every such row collide on one dedupe hash, which
+ * silently hides genuinely different trucks. Placeholder values are kept in
+ * the row (they are honest about what was supplied) but never used to dedupe.
+ */
+function tp_vin_is_placeholder(string $vin): bool
+{
+    $v = strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $vin));
+    if ($v === '' || strlen($v) < 6) {
+        return true;
+    }
+    static $placeholders = [
+        'UNKNOWN', 'UNK', 'NONE', 'NULL', 'NA', 'TBD', 'PENDING',
+        'NOTAVAILABLE', 'NOTLISTED', 'NOVIN', 'NOAPPLICABLE', 'NOTAPPLICABLE',
+        '000000', '0000000', '00000000', '000000000',
+    ];
+    return in_array($v, $placeholders, true) || preg_match('/^0+$/', $v) === 1;
+}
+
 /** Column existence check. */
 function tp_col(PDO $db, string $table, string $column): bool
 {
@@ -640,6 +662,78 @@ final class TpMigrations
                 '',
                 'Use this source for an authorized dealer feed. Supply a license/agreement reference when importing.',
             ]);
+        });
+
+        $this->step('006_recompute_placeholder_vin_hashes', 'Stop placeholder VINs from collapsing distinct trucks into one dedupe group', function (PDO $db): void {
+            if (!tp_tbl($db, 'listings')) {
+                return;
+            }
+            /* The first backfill hashed every "UNKNOWN" VIN as if it were a real
+             * identifier, so five unrelated trucks shared one hash. Recompute
+             * from the descriptive fields whenever the VIN was a placeholder. */
+            $rows = $db->query("SELECT id, vin, title, year, manufacturer, model, dealer, location
+                                  FROM listings WHERE data_origin <> 'synthetic'")->fetchAll();
+            $up = $db->prepare('UPDATE listings SET dedupe_hash = ? WHERE id = ?');
+            $db->beginTransaction();
+            try {
+                foreach ($rows as $r) {
+                    $vin = strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', (string) $r['vin']));
+                    if (!tp_vin_is_placeholder($vin)) {
+                        $hash = sha1('vin:' . $vin);
+                    } else {
+                        $hash = sha1(implode('|', array_map(
+                            static fn ($v) => strtolower(trim((string) $v)),
+                            [$r['title'], $r['year'], $r['manufacturer'], $r['model'], $r['dealer'], $r['location']]
+                        )));
+                    }
+                    $up->execute([$hash, (int) $r['id']]);
+                }
+                $db->commit();
+            } catch (Throwable $e) {
+                $db->rollBack();
+                throw $e;
+            }
+        });
+
+        $this->step('007_backfill_engine_color_columns', 'Fill engine and color from captured specs so both filters can use indexed columns', function (PDO $db): void {
+            if (!tp_tbl($db, 'listings')) {
+                return;
+            }
+            $rows = $db->query("SELECT id, engine, color, data FROM listings
+                                  WHERE data_origin <> 'synthetic'
+                                    AND (engine = '' OR color = '')")->fetchAll();
+            $up = $db->prepare('UPDATE listings SET engine = ?, color = ? WHERE id = ?');
+            $db->beginTransaction();
+            try {
+                foreach ($rows as $r) {
+                    $dec = json_decode((string) $r['data'], true);
+                    if (!is_array($dec)) {
+                        continue;
+                    }
+                    $specs = is_array($dec['specs'] ?? null) ? $dec['specs'] : [];
+                    $engine = trim((string) $r['engine']);
+                    if ($engine === '') {
+                        $make = trim((string) ($specs['Engine Manufacturer'] ?? $dec['engine'] ?? ''));
+                        $model = trim((string) ($specs['Engine Model'] ?? ''));
+                        $engine = trim($make . ' ' . $model);
+                    }
+                    $color = trim((string) $r['color']);
+                    if ($color === '') {
+                        $color = trim((string) ($specs['Color'] ?? $dec['color'] ?? ''));
+                    }
+                    if ($engine !== '' || $color !== '') {
+                        $up->execute([
+                            mb_substr($engine, 0, 120),
+                            mb_substr($color, 0, 40),
+                            (int) $r['id'],
+                        ]);
+                    }
+                }
+                $db->commit();
+            } catch (Throwable $e) {
+                $db->rollBack();
+                throw $e;
+            }
         });
     }
 

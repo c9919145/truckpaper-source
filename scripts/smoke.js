@@ -111,6 +111,19 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
     return `${r.total} imgs referenced (${r.remote} remote), first 10 all load`;
   });
 
+  await step('list pages query the database API when available', async () => {
+    await go('/trucks/day-cab-trucks');
+    const r = await ev(`({
+      available: !!(window.TP_API && window.TP_API.available),
+      calls: performance.getEntriesByType('resource').filter(e=>/\\/api\\/listings/.test(e.name)).length,
+      cards: document.querySelectorAll('.listing-card-grid').length
+    })`);
+    if (!r.available) return 'API unavailable — static bundle fallback';
+    if (!r.calls) throw new Error('no /api/listings query was issued');
+    if (!r.cards) throw new Error('API-backed list rendered no cards');
+    return `${r.calls} database list query(ies), ${r.cards} cards`;
+  });
+
   await step('search filters dataset', async () => {
     await ev(`document.querySelector('#q').value='freightliner'`);
     await ev(`document.querySelector('.search-btn').click()`); await wait(1200); await settle();
@@ -129,6 +142,25 @@ const http = (u) => new Promise((s, j) => require('http').get(u, (r) => {
     const r = await ev(`({n:document.querySelectorAll('.listing-card-grid').length,h1:document.querySelector('h1')?.textContent.trim(),chips:document.querySelectorAll('.chip').length})`);
     if (!r.n) throw new Error('category returned no cards');
     noErrs(); return `${r.n} day cabs, h1="${r.h1}", ${r.chips} chips`;
+  });
+
+  await step('every category route renders', async () => {
+    /* The navigation exposes 17 inventory scopes. Two carry real rows today;
+     * the rest must still render an honest empty state rather than a broken
+     * page or the wrong inventory. */
+    const cats = await ev(`(window.TP_DATA.categories||[]).map(c=>typeof c==='string'?c:c.name)`);
+    if (!Array.isArray(cats) || cats.length < 10) throw new Error('category list missing: ' + JSON.stringify(cats));
+    const bad = [];
+    for (const name of cats) {
+      const slug = await ev(`window.TP_ROUTER.slugify(${JSON.stringify(name)})`);
+      await go('/trucks/' + slug);
+      const r = await ev(`({h1:document.querySelector('h1')?.textContent.trim(),cards:document.querySelectorAll('.listing-card-grid').length,empty:!!document.querySelector('.no-results')})`);
+      if (!r || !r.h1 || (!r.cards && !r.empty)) bad.push(`${name}(h1="${r?.h1}",cards=${r?.cards},empty=${r?.empty})`);
+      if (errsNow().length) bad.push(name + '(console)');
+      await wait(80);
+    }
+    if (bad.length) throw new Error('bad category routes: ' + bad.join(', '));
+    return `${cats.length} category routes render honestly`;
   });
 
   await step('make+model route filters', async () => {

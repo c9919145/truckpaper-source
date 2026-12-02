@@ -573,12 +573,12 @@ function tp_listings_query(array $f, int $page, int $pageSize, string $order = '
                      OR l.manufacturer LIKE ? ESCAPE '\\\\'
                      OR l.model LIKE ? ESCAPE '\\\\'
                      OR l.dealer LIKE ? ESCAPE '\\\\'
-                     OR l.location LIKE ? ESCAPE '\\\\')";
-        $params[] = $like;
-        $params[] = $like;
-        $params[] = $like;
-        $params[] = $like;
-        $params[] = $like;
+                     OR l.location LIKE ? ESCAPE '\\\\'
+                     OR l.vin LIKE ? ESCAPE '\\\\'
+                     OR JSON_UNQUOTE(JSON_EXTRACT(l.data, '$.description')) LIKE ? ESCAPE '\\\\')";
+        for ($i = 0; $i < 7; $i++) {
+            $params[] = $like;
+        }
     }
     foreach (['year' => 'l.year', 'condition' => 'l.condition_name',
               'state' => 'l.state_name', 'transmission' => 'l.transmission',
@@ -630,8 +630,14 @@ function tp_listings_query(array $f, int $page, int $pageSize, string $order = '
         $params[] = $f['authorized'];
     }
     if (isset($f['sale_type'])) {
-        $where[] = "JSON_UNQUOTE(JSON_EXTRACT(l.data, '$.saleType')) = ?";
-        $params[] = $f['sale_type'];
+        /* "sale" means everything that is not explicitly a rental, so older
+         * rows without a saleType value stay in the default results instead
+         * of disappearing when the UI asks the database for sale inventory. */
+        if ($f['sale_type'] === 'rent') {
+            $where[] = "JSON_UNQUOTE(JSON_EXTRACT(l.data, '$.saleType')) = 'rent'";
+        } else {
+            $where[] = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(l.data, '$.saleType')), 'sale') <> 'rent'";
+        }
     }
     $numeric = [
         'price_min'   => ['l.price >= ?', 'price'],
@@ -718,10 +724,10 @@ function tp_listings_query(array $f, int $page, int $pageSize, string $order = '
     $whereSql = implode(' AND ', $where);
     switch ($order) {
         case 'price_asc':
-            $orderSql = 'l.price IS NULL, l.price ASC, l.id ASC';
+            $orderSql = '(l.price IS NULL OR l.price = 0), l.price ASC, l.id ASC';
             break;
         case 'price_desc':
-            $orderSql = 'l.price IS NULL, l.price DESC, l.id ASC';
+            $orderSql = '(l.price IS NULL OR l.price = 0), l.price DESC, l.id ASC';
             break;
         case 'year_desc':
             $orderSql = "l.year = '', l.year DESC, l.id ASC";

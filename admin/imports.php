@@ -183,7 +183,8 @@ admin_header('Imports', 'imports');
     <div class="stat"><div class="n"><?= number_format($health['legacy']) ?></div><div class="l">Legacy unverified</div></div>
     <div class="stat"><div class="n"><?= number_format($health['published']) ?></div><div class="l">Published</div></div>
     <div class="stat"><div class="n"><?= number_format($health['missing']) ?></div><div class="l">Missing core fields</div></div>
-    <div class="stat"><div class="n"><?= number_format($health['duplicateGroups']) ?></div><div class="l">Duplicate groups</div></div>
+    <div class="stat"><div class="n"><?= number_format($health['duplicateGroups']) ?></div><div class="l">Shared-description groups</div></div>
+    <div class="stat"><div class="n" style="<?= $health['vinCollisions'] ? 'color:#b91c1c' : '' ?>"><?= number_format($health['vinCollisions']) ?></div><div class="l">Published VIN collisions</div></div>
 </div>
 
 <div class="card">
@@ -222,6 +223,35 @@ admin_header('Imports', 'imports');
     (<?= number_format($health['legacyPublic']) ?> currently public, the rest archived or unavailable). They are
     published only with an “Unverified source” label, do not count toward the target, and should be replaced by an
     authorized feed before launch.
+</div>
+<?php endif; ?>
+
+<div class="card">
+    <h2>Provenance and licensing risk</h2>
+    <p class="sub">Nothing below is counted as authorized inventory. It is published only with an
+    “Unverified source” label while a licensed feed is arranged.</p>
+    <table class="list">
+        <tr><th>Public legacy rows</th><td><?= number_format($health['legacyPublic']) ?></td></tr>
+        <tr><th>Rows carrying third-party descriptions</th><td><?= number_format($health['unverifiedDescriptions']) ?></td></tr>
+        <tr><th>Rows carrying third-party photos</th><td><?= number_format($health['unverifiedPhotos']) ?></td></tr>
+        <tr><th>Rows without a verifiable source host</th><td><?= number_format($health['unverifiableSources']) ?></td></tr>
+    </table>
+    <p class="sub" style="margin-top:12px">
+        To replace this content legitimately, obtain written reuse permission or a dealer/cloud
+        inventory feed from Sandhills (TruckPaper), then import it here with the agreement
+        reference. Until then, do not present these rows as the site’s own inventory or remove the
+        provenance label. Rights-holder questions:
+        <a href="mailto:c9919145@gmail.com">c9919145@gmail.com</a> ·
+        <a href="tel:+19134897118">+1 913-489-7118</a>.
+    </p>
+</div>
+
+<?php if ($health['duplicateGroups'] > 0): ?>
+<div class="flash info">
+    <strong><?= number_format($health['duplicateGroups']) ?></strong> published group(s) share a dedupe hash.
+    Rows with the same real VIN are true duplicates; rows that only share description fields may be distinct fleet
+    units, so they are kept and reviewed rather than auto-deleted. Published VIN collisions:
+    <strong><?= number_format($health['vinCollisions']) ?></strong>.
 </div>
 <?php endif; ?>
 

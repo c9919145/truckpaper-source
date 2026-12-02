@@ -274,7 +274,7 @@ $tdb->prepare('INSERT INTO users (id, first_name, last_name, email, password_has
     ->execute(['Avery', 'Applicant', 'applicant@example.com', password_hash($applicantPass, PASSWORD_DEFAULT), 'customer']);
 
 $listingRow(900001, ['seller_id' => 701, 'dealer' => 'Test Dealer']);
-$listingRow(900002, ['title' => 'Test Peterbilt 579', 'manufacturer' => 'Peterbilt', 'model' => '579', 'price' => 50000, 'specs' => ['Mileage' => '300,000 mi', 'Horsepower' => '500 HP']]);
+$listingRow(900002, ['title' => 'Test Peterbilt 579', 'manufacturer' => 'Peterbilt', 'model' => '579', 'price' => 50000, 'description' => 'Unique phrase: platinum service history.', 'specs' => ['Mileage' => '300,000 mi', 'Horsepower' => '500 HP']]);
 $listingRow(900003, ['title' => 'Pending Kenworth T680', 'manufacturer' => 'Kenworth', 'model' => 'T680', 'status' => 'pending', 'seller_id' => 701]);
 
 /* ---------------------------------------------------------------- */
@@ -372,6 +372,18 @@ if ($filter === '' || str_contains('public', $filter)) {
 
     $r = $anon->get('/api/listings?q=kenworth');
     check('full-text q=kenworth finds nothing public (pending hidden)', ($r['body']['totalCount'] ?? -1) === 0);
+
+    $r = $anon->get('/api/listings?q=1ABC900002');
+    check('keyword search reaches the VIN', ($r['body']['totalCount'] ?? -1) === 1, 'got ' . ($r['body']['totalCount'] ?? '?'));
+    $r = $anon->get('/api/listings?q=' . rawurlencode('platinum service history'));
+    check('keyword search reaches the description', ($r['body']['totalCount'] ?? -1) === 1, 'got ' . ($r['body']['totalCount'] ?? '?'));
+
+    /* "sale" must include old rows that never had a saleType value; only an
+     * explicit rental is excluded. */
+    $r = $anon->get('/api/listings?sale_type=sale');
+    check('sale scope includes rows without saleType', ($r['body']['totalCount'] ?? -1) === 2, 'got ' . ($r['body']['totalCount'] ?? '?'));
+    $r = $anon->get('/api/listings?sale_type=rent');
+    check('rental scope excludes ordinary sale rows', ($r['body']['totalCount'] ?? -1) === 0);
 
     $r = $anon->get('/api/listings?mileage_max=200000');
     check('mileage_max=200000 filters to 1 row', ($r['body']['totalCount'] ?? -1) === 1);
@@ -863,6 +875,71 @@ if ($filter === '' || str_contains('imports', $filter)) {
     $price = $tdb->query('SELECT price FROM listings WHERE vin = ' . $tdb->quote($vin))->fetchColumn();
     check('update applies the changed price', (float) $price === 79500.0);
 
+    /* Placeholder VINs (UNKNOWN, N/A, ...) used to hash as if they were real
+     * identifiers, collapsing unrelated trucks into one dedupe group. */
+    check('placeholder VIN helper recognises UNKNOWN/N/A/zeroes',
+        tp_vin_is_placeholder('UNKNOWN')
+        && tp_vin_is_placeholder('N/A')
+        && tp_vin_is_placeholder('0000000')
+        && !tp_vin_is_placeholder('1XKYDP9X9MJ123456'));
+    $phA = [
+        'title'        => '1972 Ford 900 Placeholder A',
+        'category'     => 'Day Cab Trucks',
+        'manufacturer' => 'Ford',
+        'model'        => '900',
+        'year'         => '1972',
+        'dealer'       => 'Placeholder Dealer',
+        'location'     => 'Omaha, Nebraska',
+        'vin'          => 'UNKNOWN',
+        'source_url'   => 'https://feed.example.com/ph-a',
+    ];
+    $phB = [
+        'title'        => '1985 AM General Placeholder B',
+        'category'     => 'Day Cab Trucks',
+        'manufacturer' => 'AM General',
+        'model'        => 'M923A2',
+        'year'         => '1985',
+        'dealer'       => 'Placeholder Dealer',
+        'location'     => 'Topeka, Kansas',
+        'vin'          => 'UNKNOWN',
+        'source_url'   => 'https://feed.example.com/ph-b',
+    ];
+    $res = tp_import_run($tdb, [
+        'rows'              => [$phA, $phB],
+        'source_name'       => 'Authorized test feed',
+        'source_authorized' => true,
+        'license_reference' => 'TEST-AGREEMENT-2026',
+        'dry_run'           => false,
+    ]);
+    check('placeholder VINs import as two distinct trucks', $res['imported'] === 2, (string) $res['message']);
+    $phHashes = $tdb->query("SELECT COUNT(DISTINCT dedupe_hash) FROM listings WHERE dealer = 'Placeholder Dealer'")->fetchColumn();
+    check('placeholder rows get distinct dedupe hashes', (int) $phHashes === 2, 'hashes=' . $phHashes);
+
+    /* A dealer stock number is a per-unit key when no VIN is supplied. */
+    $stk1 = [
+        'title' => '2020 Test Stock Unit One', 'category' => 'Day Cab Trucks',
+        'manufacturer' => 'Kenworth', 'model' => 'T680', 'year' => '2020',
+        'dealer' => 'Stock Number Dealer', 'location' => 'Dallas, Texas',
+        'vin' => '', 'external_id' => 'STK-1001',
+        'source_url' => 'https://feed.example.com/stock-1',
+    ];
+    $stk2 = $stk1;
+    $stk2['title'] = '2020 Test Stock Unit Two';
+    $stk2['source_url'] = 'https://feed.example.com/stock-2';
+    $res = tp_import_run($tdb, [
+        'rows'              => [$stk1, $stk2],
+        'source_name'       => 'Authorized test feed',
+        'source_authorized' => true,
+        'license_reference' => 'TEST-AGREEMENT-2026',
+        'dry_run'           => false,
+    ]);
+    check('same stock number without a VIN is deduped', $res['imported'] === 1 && $res['skipped'] === 1);
+    $stkCount = (int) $tdb->query("SELECT COUNT(*) FROM listings WHERE dealer = 'Stock Number Dealer'")->fetchColumn();
+    check('stock-number dedupe leaves one row', $stkCount === 1);
+
+    $h = tp_import_health($tdb);
+    check('health reports no published VIN collisions', ($h['vinCollisions'] ?? -1) === 0, 'collisions=' . ($h['vinCollisions'] ?? '?'));
+
     /* Missing required information is a failure with per-field detail, never
      * an invented value. */
     $res = tp_import_run($tdb, [
@@ -897,6 +974,7 @@ if ($filter === '' || str_contains('imports', $filter)) {
     check('synthetic rows are excluded from /catalog', !in_array(270099999, array_column($r['body']['listings'] ?? [], 'id'), true));
 
     $tdb->exec('DELETE FROM listings WHERE id = 270099999');
+    $tdb->exec("DELETE FROM listings WHERE dealer IN ('Placeholder Dealer', 'Stock Number Dealer')");
     $tdb->exec('DELETE FROM listings WHERE vin = ' . $tdb->quote($vin));
 }
 
