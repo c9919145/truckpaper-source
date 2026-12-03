@@ -5,6 +5,10 @@
 **Source repository:** https://github.com/c9919145/truckpaper-source  
 **Local full application:** http://localhost/ (PHP + MariaDB)
 
+![Marketplace home](screenshots/home.png)
+
+![Listing detail](screenshots/detail.png)
+
 ---
 
 ## 1. Project overview

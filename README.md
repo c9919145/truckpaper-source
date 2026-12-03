@@ -14,6 +14,12 @@ filters, sorting, pagination, listing details, photos, and the local watch list.
 Accounts, inquiries, seller tools, and the admin import dashboard need the PHP
 API, because GitHub Pages cannot run server-side code or query MariaDB.
 
+### Screenshots
+
+![Marketplace home](screenshots/home.png)
+
+![Listing detail](screenshots/detail.png)
+
 ## Local full demo
 
 ### Option A — Docker (portable)
