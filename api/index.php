@@ -143,13 +143,16 @@ if ($method === 'GET' && $apiPath === '/catalog') {
         $dec['isDemo']           = ($dec['dataOrigin'] === 'synthetic');
         $listings[] = $dec;
     }
+    $public = "status='published' AND data_origin <> 'synthetic' AND availability NOT IN ('expired','withdrawn')";
     tp_json([
-        'totalCount' => count($listings),
-        'pageSize'   => site_meta_value($db, 'pageSize', 28),
-        'listings'   => $listings,
-        'categories' => site_meta_value($db, 'categories', []),
-        'filters'    => site_meta_value($db, 'filters', []),
-        'blogs'      => site_meta_value($db, 'blogs', []),
+        'totalCount'      => count($listings),
+        'authorizedCount' => (int) $db->query("SELECT COUNT(*) FROM listings WHERE $public AND source_authorized = 1")->fetchColumn(),
+        'targetCount'     => 5000,
+        'pageSize'        => site_meta_value($db, 'pageSize', 28),
+        'listings'        => $listings,
+        'categories'      => site_meta_value($db, 'categories', []),
+        'filters'         => site_meta_value($db, 'filters', []),
+        'blogs'           => site_meta_value($db, 'blogs', []),
     ]);
 }
 
@@ -165,12 +168,14 @@ if ($method === 'GET' && $apiPath === '/listings') {
     $f = tp_listing_filters($_GET);
     $res = tp_listings_query($f, $page, $pageSize, $order);
     tp_json([
-        'totalCount' => $res['total'],
-        'page'       => $res['page'],
-        'pageSize'   => $res['pageSize'],
-        'order'      => $order,
-        'filters'    => $f,
-        'listings'   => array_values(array_filter(array_map(
+        'totalCount'      => $res['total'],
+        'page'            => $res['page'],
+        'pageSize'        => $res['pageSize'],
+        'order'           => $order,
+        'filters'         => $f,
+        'authorizedCount' => $res['authorizedCount'] ?? 0,
+        'targetCount'     => $res['targetCount'] ?? 5000,
+        'listings'        => array_values(array_filter(array_map(
             static fn ($r) => tp_listing_out($r, false, $db),
             $res['rows'],
         ))),

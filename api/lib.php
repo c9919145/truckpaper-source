@@ -761,13 +761,16 @@ function tp_listings_query(array $f, int $page, int $pageSize, string $order = '
     $offset = max(0, ($page - 1) * $pageSize);
     $sel = $db->prepare("SELECT l.* FROM listings l WHERE $whereSql ORDER BY $orderSql LIMIT $pageSize OFFSET $offset");
     $sel->execute($params);
+    $public = "status='published' AND data_origin <> 'synthetic' AND availability NOT IN ('expired','withdrawn')";
     return [
-        'rows'     => $sel->fetchAll(),
-        'total'    => $total,
-        'page'     => $page,
-        'pageSize' => $pageSize,
-        'filters'  => $f,
-        'order'    => $order,
+        'rows'            => $sel->fetchAll(),
+        'total'           => $total,
+        'page'            => $page,
+        'pageSize'        => $pageSize,
+        'filters'         => $f,
+        'order'           => $order,
+        'authorizedCount' => (int) $db->query("SELECT COUNT(*) FROM listings WHERE $public AND source_authorized = 1")->fetchColumn(),
+        'targetCount'     => 5000,
     ];
 }
 

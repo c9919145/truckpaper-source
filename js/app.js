@@ -2269,9 +2269,9 @@
       const day = data.listings.filter((L) => (L.category || "").includes("Day Cab")).length;
       return `<div class="info-page">
         <p class="info-lead">
-          This market snapshot is computed live from the TruckPaper.com demo inventory — no data is fabricated.
-          (The public TruckPaper.com reference lists 13,652 total units; the local dataset currently carries
-          <strong>${total}</strong> listings.)
+          This market snapshot is computed live from the public marketplace inventory currently loaded in this demo.
+          It shows <strong>${total}</strong> public listings. Only listings imported from an authorized/licensed source
+          count toward the 5,000-listing target; unverified legacy rows are labeled separately.
         </p>
         <div class="stat-grid">
           <div class="stat-tile"><span class="stat-num">${total}</span><span class="stat-label">Listings</span></div>
